@@ -64,10 +64,10 @@ After `cap add` (or when changing permissions), run `bun run native:setup`. It a
 `.github/workflows/capgo.yml` runs on every push to `main` and on `v*` tags:
 
 1. Lint, test, build.
-2. `capgo bundle releaseType` decides: JS-only change → **live update** (`bundle upload --delta` to the channel); native change → **Capgo Cloud Build** for iOS and Android.
-
-Live updates are **delta only**: the `production` channel serves delta packages (`channel set --update-package delta`), so phones download just the files that changed. Manual release: `bun run ota` (bumps nothing: set `version` in `package.json` first).
+2. Native source/config or Capacitor runtime changes since the `capgo-native-production` tag, or `capgo bundle releaseType`, pick the release: JS-only change → **live update** (`bundle upload --delta` to the channel, with the released native version as its `min_update_version` floor); native change → **Capgo Cloud Build** for iOS and Android, submitted to both stores, then the native baseline bundle and the tag move (see the header of the workflow).
 3. Run it manually from the Actions tab to force OTA or native, choose the platform, channel and build mode.
+
+Live updates are **delta only**: the `production` channel serves delta packages (`channel set --update-package delta`), so phones download just the files that changed. Manual release: dispatch **Capgo Release** from the Actions tab with `release_target=ota` (it bumps nothing: set `version` in `package.json` first). Do not upload bundles by hand: the channel uses the `metadata` update strategy, and a bundle without the workflow's `min_update_version` floor (and its newer-run and release-tag checks) breaks the release policy.
 
 One-time setup:
 
