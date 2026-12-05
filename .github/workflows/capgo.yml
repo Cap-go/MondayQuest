@@ -34,6 +34,8 @@ name: Capgo Release
 # the live update floor, so the new binary must reach users through both stores. Debug builds skip the
 # store upload (and do not need a version bump).
 #
+# Release iOS builds are also submitted to App Store review and released automatically after approval.
+#
 # Every `build request` passes --output-upload --output-retention 7d: the finished build is kept
 # on Capgo for 7 days and can be installed in the Capgo cloud simulator.
 #
@@ -557,6 +559,12 @@ jobs:
           )
           if [[ -n "${APPLE_KEY_ID:-}" && -n "${APPLE_ISSUER_ID:-}" && -n "${APPLE_KEY_CONTENT:-}" ]]; then
             ARGS+=(--apple-key-id "$APPLE_KEY_ID" --apple-issuer-id "$APPLE_ISSUER_ID" --apple-key-content "$APPLE_KEY_CONTENT")
+            if [[ "$CAPGO_BUILD_MODE" == "release" ]]; then
+              # The baseline that follows raises the live update floor, so the binary must head to App Store
+              # users, not stop in TestFlight: submit it to App Store review and release it once Apple
+              # approves (Android already goes to the Play production track as "completed").
+              ARGS+=(--submit-to-store-review --ios-automatic-release --store-release-notes "Bug fixes and improvements.")
+            fi
           elif [[ "$CAPGO_BUILD_MODE" == "release" ]]; then
             # Without the App Store Connect API key the build is not submitted to App Store Connect, yet a
             # release build is followed by the native baseline (new min_update_version floor) and the tag
