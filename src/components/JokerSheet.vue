@@ -4,10 +4,12 @@ import { Capacitor } from '@capacitor/core'
 import { FileSharer } from '@capgo/capacitor-file-sharer'
 import { toast } from '@capgo/capacitor-pretty-toast'
 import { computed, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import QuestIcon from '~/components/QuestIcon.vue'
 import { useL } from '~/composables/useL'
 import { ct } from '~/i18n/content'
 import { haptic } from '~/services/haptics'
+import { coverTabbar } from '~/services/navigation'
 import { sfx } from '~/services/sound'
 import { useQuest } from '~/stores/quest'
 
@@ -19,6 +21,11 @@ const quest = useQuest()
 const L = useL()
 const sheet = ref<any>(null)
 const sharing = ref(false)
+const route = useRoute()
+
+function onPresentedChange(e: Event) {
+  coverTabbar(!!(e as CustomEvent<{ presented: boolean }>).detail?.presented, !!route.meta.hideTabs)
+}
 
 const nextMonth = computed(() => {
   const d = new Date()
@@ -108,7 +115,7 @@ defineExpose({ present })
 </script>
 
 <template>
-  <cap-sheet ref="sheet" detents="34em" content-placement="bottom" swipe-dismissal="true">
+  <cap-sheet ref="sheet" detents="34em" content-placement="bottom" swipe-dismissal="true" @cap-sheet-presented-change="onPresentedChange">
     <cap-sheet-portal>
       <cap-sheet-view>
         <cap-sheet-backdrop />

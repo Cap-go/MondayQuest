@@ -10,6 +10,7 @@ import { useRouter } from 'vue-router'
 import BrandMark from '~/components/BrandMark.vue'
 import QuestPage from '~/components/QuestPage.vue'
 import ToggleRow from '~/components/ToggleRow.vue'
+import { askConfirm } from '~/composables/useConfirm'
 import { useL } from '~/composables/useL'
 import { COMMUNITY_URL, openExternal } from '~/config'
 import { deviceTag, languageOf } from '~/i18n/translate'
@@ -96,9 +97,14 @@ function nativeName(code: string): string {
   }
 }
 
-function reset() {
-  // eslint-disable-next-line no-alert
-  if (window.confirm(L('Erase all your progress?'))) {
+async function reset() {
+  haptic.warning()
+  const ok = await askConfirm({
+    title: L('Erase all your progress?'),
+    message: L('Every challenge, tick and note is deleted from this phone. This cannot be undone.'),
+    confirm: L('Erase everything'),
+  })
+  if (ok) {
     haptic.error()
     quest.resetAll()
     toast.info(L('Blank notebook'))

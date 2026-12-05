@@ -28,7 +28,8 @@ import './styles/main.css'
 // Capgo live updates: confirm the bundle boots before anything else can fail.
 notifyReady()
 
-initTransitions({ platform: 'auto', duration: 420 })
+// 380ms: page pushes stay under the 400ms a user should ever wait on motion.
+initTransitions({ platform: 'auto', duration: 380 })
 
 async function boot() {
   const app = createApp(App)

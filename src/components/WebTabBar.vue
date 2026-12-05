@@ -22,7 +22,7 @@ function go(id: TabId) {
 
 <template>
   <nav class="web-tabbar">
-    <button v-for="id in TABS" :key="id" class="tab" :class="{ on: activeTab === id }" @click="go(id)">
+    <button v-for="id in TABS" :key="id" class="tab" :class="{ on: activeTab === id }" :aria-current="activeTab === id ? 'page' : undefined" @click="go(id)">
       <span class="ico" v-html="TAB_ICONS[id].svg" />
       <span class="t-label text-[0.62rem]">{{ $t(`tabs.${id}`) }}</span>
     </button>
@@ -52,7 +52,13 @@ function go(id: TabId) {
   justify-content: center;
   gap: 3px;
   color: var(--color-pencil);
-  transition: color 200ms;
+  transition:
+    color var(--dur-base),
+    transform var(--dur-fast) var(--ease-out-quint);
+}
+
+.tab:active {
+  transform: scale(0.94);
 }
 
 .tab.on {

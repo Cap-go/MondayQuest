@@ -3,6 +3,7 @@ import type { TabId } from '~/services/navigation'
 import { setupRouterOutlet } from '@capgo/capacitor-transitions/vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import ConfirmSheet from '~/components/ConfirmSheet.vue'
 import WebTabBar from '~/components/WebTabBar.vue'
 import { activeTab, nativeTabs } from '~/services/navigation'
 
@@ -30,6 +31,7 @@ onMounted(() => {
     <Transition name="tabbar">
       <WebTabBar v-if="showWebTabs" />
     </Transition>
+    <ConfirmSheet />
   </div>
 </template>
 
