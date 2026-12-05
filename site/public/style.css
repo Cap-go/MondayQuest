@@ -40,7 +40,7 @@ nav a{text-decoration:none}
 footer{margin-top:var(--space-8);padding-top:var(--space-5);border-top:2px solid var(--ink);display:flex;flex-wrap:wrap;gap:var(--space-4);justify-content:space-between;font-size:var(--text-sm);color:var(--pencil)}
 .doc{max-width:680px}
 .doc p{max-width:65ch}
-.doc h1{font-size:var(--text-xl);letter-spacing:-.02em;margin:var(--space-7) 0 var(--space-5)}
+.doc h1,.doc .doc-title{font-size:var(--text-xl);letter-spacing:-.02em;margin:var(--space-7) 0 var(--space-5)}
 .doc h2{font-size:var(--text-lg);margin:var(--space-6) 0 var(--space-2)}
 @media (max-width:760px){.hero{grid-template-columns:1fr;margin-top:var(--space-6)}.phones{margin-bottom:var(--space-7)}.btn{padding:var(--space-3) var(--space-4)}.btns .btn{flex:1;text-align:center}.grid{grid-template-columns:1fr}.grid>div+div{border-left:0;border-top:3px solid var(--ink)}.levels ol{grid-template-columns:1fr 1fr}}
 
