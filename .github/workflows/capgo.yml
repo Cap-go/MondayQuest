@@ -29,9 +29,10 @@ name: Capgo Release
 # `channel set <channel> ee.forgr.mondayquest --disable-auto-update metadata` before uploading.
 #
 # Signing: iOS certificate/provisioning map/App Store Connect key and the Android keystore/Play config come
-# from GitHub secrets, as before. Release-mode Android builds require PLAY_CONFIG_JSON (Play production upload):
-# the baseline and tag move raise the live update floor, so the new binary must reach Android users through
-# Play. Debug builds skip the store upload (and do not need a version bump).
+# from GitHub secrets, as before. Release builds require PLAY_CONFIG_JSON (Play production upload) and
+# APPLE_KEY_ID/APPLE_ISSUER_ID/APPLE_KEY_CONTENT (App Store Connect upload): the baseline and tag move raise
+# the live update floor, so the new binary must reach users through both stores. Debug builds skip the
+# store upload (and do not need a version bump).
 #
 # Every `build request` passes --output-upload --output-retention 7d: the finished build is kept
 # on Capgo for 7 days and can be installed in the Capgo cloud simulator.
@@ -556,6 +557,13 @@ jobs:
           )
           if [[ -n "${APPLE_KEY_ID:-}" && -n "${APPLE_ISSUER_ID:-}" && -n "${APPLE_KEY_CONTENT:-}" ]]; then
             ARGS+=(--apple-key-id "$APPLE_KEY_ID" --apple-issuer-id "$APPLE_ISSUER_ID" --apple-key-content "$APPLE_KEY_CONTENT")
+          elif [[ "$CAPGO_BUILD_MODE" == "release" ]]; then
+            # Without the App Store Connect API key the build is not submitted to App Store Connect, yet a
+            # release build is followed by the native baseline (new min_update_version floor) and the tag
+            # move, which would stop older iOS binaries from receiving live updates with no new binary to
+            # install. Fail before building, like the Android PLAY_CONFIG_JSON guard.
+            echo "::error::APPLE_KEY_ID, APPLE_ISSUER_ID and APPLE_KEY_CONTENT secrets are required for release builds (App Store Connect upload). Use build_mode=debug for a build that is not shipped." >&2
+            exit 1
           fi
           bunx @capgo/cli@latest "${ARGS[@]}"
 
@@ -572,7 +580,8 @@ jobs:
   # run) would hand the other platform's old binary a bundle it may not support.
   # Debug builds never reach users, so they never publish a baseline or move the release tag (and do not
   # need a version bump). Release builds always submit to both stores (Android fails without
-  # PLAY_CONFIG_JSON), so the new floor never strands Android users without a binary to install.
+  # PLAY_CONFIG_JSON, iOS without the App Store Connect API key), so the new floor never strands users
+  # without a binary to install.
   upload-native-baseline:
     name: Native baseline bundle (Capgo)
     runs-on: ubuntu-latest
