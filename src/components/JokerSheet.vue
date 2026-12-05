@@ -3,7 +3,8 @@ import type { Challenge } from '~/data/challenges'
 import { Capacitor } from '@capacitor/core'
 import { FileSharer } from '@capgo/capacitor-file-sharer'
 import { toast } from '@capgo/capacitor-pretty-toast'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import QuestIcon from '~/components/QuestIcon.vue'
 import { useL } from '~/composables/useL'
 import { ct } from '~/i18n/content'
@@ -20,6 +21,15 @@ const quest = useQuest()
 const L = useL()
 const sheet = ref<any>(null)
 const sharing = ref(false)
+
+// Leaving the page (navbar or Android Back) closes the sheet, and its exit then gives the
+// tab bar back. If the page itself is torn down, no dismissal event comes: release it here.
+const route = useRoute()
+watch(() => route.fullPath, () => {
+  if (sheet.value?.presented)
+    sheet.value.dismiss?.()
+})
+onBeforeUnmount(() => coverTabbar('joker', false))
 
 function onPresentedChange(e: Event) {
   // restore only once the dismissal has finished (presenting covers it up front)

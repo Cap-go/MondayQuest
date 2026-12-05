@@ -37,6 +37,16 @@ const LANGS: [string, string][] = [
 const flipped = ref<number[]>([])
 const editing = ref<number | null>(null)
 const w = ref('')
+// The Enter that confirms an IME conversion (Japanese, Chinese…) must not jump to the
+// next field: its keyup reports isComposing false, so remember what keydown said.
+let imeEnter = false
+function nextField(e: KeyboardEvent) {
+  if (imeEnter) {
+    imeEnter = false
+    return
+  }
+  ((e.target as HTMLElement).nextElementSibling as HTMLInputElement | null)?.focus()
+}
 const t = ref('')
 const count = computed(() => cards.value.filter(c => c.w.trim() && c.t.trim()).length)
 
@@ -99,7 +109,7 @@ function setLang(v: string) {
     <div class="grid grid-cols-2 gap-2.5 mt-3">
       <div v-for="(c, i) in cards" :key="i" class="scene" :class="{ wide: (cards.length % 2 === 1 && i === cards.length - 1) || editing === i, open: editing === i }">
         <div v-if="editing === i" class="face front edit">
-          <input v-model="w" class="ink-input text-center" :placeholder="L('Word')" enterkeyhint="next" autocapitalize="none" autofocus @keyup.enter="(($event.target as HTMLElement).nextElementSibling as HTMLInputElement | null)?.focus()">
+          <input v-model="w" class="ink-input text-center" :placeholder="L('Word')" enterkeyhint="next" autocapitalize="none" autofocus @keydown.enter="imeEnter = $event.isComposing || $event.keyCode === 229" @keyup.enter="nextField">
           <input v-model="t" class="ink-input text-center" :placeholder="L('Translation')" enterkeyhint="done" autocapitalize="none" @keyup.enter="save">
           <div class="flex gap-2 mt-1">
             <button class="btn btn-ink px-3 py-1 text-xs" :disabled="!w.trim() || !t.trim()" @click="save">
