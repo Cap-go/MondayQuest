@@ -1,5 +1,8 @@
 @font-face{font-family:Archivo;font-weight:800;font-display:swap;src:url(/fonts/archivo-800.woff2) format('woff2')}
 @font-face{font-family:Didact;font-weight:400;font-display:swap;src:url(/fonts/didact-400.woff2) format('woff2')}
+/* metric-matched fallbacks so the font swap does not move text */
+@font-face{font-family:Archivo-fallback;src:local('Arial Bold'),local('Arial-BoldMT'),local('Arial');font-weight:800;size-adjust:104.8%;ascent-override:83.9%;descent-override:20%;line-gap-override:0%}
+@font-face{font-family:Didact-fallback;src:local('Arial'),local('ArialMT');font-weight:400;size-adjust:90.9%;ascent-override:115.6%;descent-override:28.6%;line-gap-override:0%}
 :root{
   --paper:#f6f4ef;--ink:#141414;--pencil:#6b6862;
   /* spacing: 4/8-point scale */
@@ -8,9 +11,9 @@
   --text-sm:.875rem;--text-base:1rem;--text-lg:1.25rem;--text-xl:2.5rem;--text-display:clamp(3.5rem,9vw,7rem);
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--ink);font-family:Didact,system-ui,sans-serif;font-size:var(--text-base);line-height:1.55}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:Didact,Didact-fallback,system-ui,sans-serif;font-size:var(--text-base);line-height:1.55}
 a{color:inherit}
-h1,h2,.d{font-family:Archivo,system-ui,sans-serif;font-weight:800;text-transform:uppercase;letter-spacing:-.01em;line-height:.95;margin:0}
+h1,h2,.d{font-family:Archivo,Archivo-fallback,system-ui,sans-serif;font-weight:800;text-transform:uppercase;letter-spacing:-.01em;line-height:.95;margin:0}
 .wrap{max-width:1040px;margin:auto;padding:var(--space-6) var(--space-5) var(--space-8)}
 nav{display:flex;align-items:center;justify-content:space-between}
 nav a{text-decoration:none}
@@ -20,7 +23,7 @@ nav a{text-decoration:none}
 .hero h1{font-size:var(--text-display);letter-spacing:-.02em}
 .lead{font-size:var(--text-lg);margin:var(--space-5) 0 var(--space-6);max-width:30ch}
 .btns{display:flex;flex-wrap:wrap;gap:var(--space-3)}
-.btn{display:inline-block;padding:var(--space-3) var(--space-5);border:3px solid var(--ink);font-family:Archivo,system-ui;font-weight:800;text-transform:uppercase;text-decoration:none;font-size:var(--text-sm)}
+.btn{display:inline-block;padding:var(--space-3) var(--space-5);border:3px solid var(--ink);font-family:Archivo,Archivo-fallback,system-ui,sans-serif;font-weight:800;text-transform:uppercase;text-decoration:none;font-size:var(--text-sm)}
 .btn.ink{background:var(--ink);color:var(--paper)}
 .phones{display:flex;gap:var(--space-4);justify-content:center}
 .phones img{width:46%;max-width:220px;height:auto;aspect-ratio:390/760;object-fit:contain;border:3px solid var(--ink);border-radius:22px;box-shadow:0 30px 50px -30px rgba(0,0,0,.5)}
@@ -33,7 +36,7 @@ nav a{text-decoration:none}
 .levels h2{font-size:var(--text-xl);letter-spacing:-.02em}
 .levels ol{list-style:none;padding:0;margin:var(--space-4) 0 0;display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-3)}
 .levels li{border:2px solid var(--ink);padding:var(--space-4)}
-.levels li span{color:var(--pencil);font-size:var(--text-sm);display:block;margin-top:var(--space-1);font-family:Didact,system-ui,sans-serif;font-weight:400;text-transform:none;letter-spacing:0;line-height:1.35}
+.levels li span{color:var(--pencil);font-size:var(--text-sm);display:block;margin-top:var(--space-1);font-family:Didact,Didact-fallback,system-ui,sans-serif;font-weight:400;text-transform:none;letter-spacing:0;line-height:1.35}
 footer{margin-top:var(--space-8);padding-top:var(--space-5);border-top:2px solid var(--ink);display:flex;flex-wrap:wrap;gap:var(--space-4);justify-content:space-between;font-size:var(--text-sm);color:var(--pencil)}
 .doc{max-width:680px}
 .doc p{max-width:65ch}
