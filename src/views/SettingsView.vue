@@ -301,7 +301,8 @@ function custom() {
   background: var(--color-sheet);
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 0.85rem;
+  /* 16px: anything smaller makes iOS zoom in when the picker gets focus */
+  font-size: 1rem;
   text-transform: uppercase;
   appearance: none;
   background-image: linear-gradient(45deg, transparent 50%, var(--color-ink) 50%), linear-gradient(135deg, var(--color-ink) 50%, transparent 50%);

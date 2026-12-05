@@ -89,15 +89,21 @@ export async function setupNativeNavigation(router: Router) {
   })
 }
 
+/** What the current page wants, and which sheets are covering the bar right now. */
+let pageHidesTabs = false
+const sheetsOpen = new Set<string>()
+
 /**
  * setTabbar replaces the whole bar (tabs, colors, selection): a partial call
  * leaves it with zero tabs, so always send the full definition.
  */
 export async function renderTabbar(hidden = false, animated = false) {
+  pageHidesTabs = hidden
   if (!nativeTabs)
     return
   await NativeNavigation.setTabbar({
-    hidden,
+    // a redraw (route change, translated titles) keeps the bar away while a sheet is up
+    hidden: hidden || sheetsOpen.size > 0,
     animated,
     selectedId: activeTab.value,
     labels: true,
@@ -118,8 +124,14 @@ export async function renderTabbar(hidden = false, animated = false) {
  * The native tab bar is drawn above the WebView, so a bottom sheet would sit under it:
  * slide it away while a sheet is up, then restore what the current page wants.
  */
-export function coverTabbar(covered: boolean, pageHidesTabs: boolean) {
-  void renderTabbar(covered || pageHidesTabs, true)
+export function coverTabbar(sheet: string, covered: boolean) {
+  if (covered === sheetsOpen.has(sheet))
+    return
+  if (covered)
+    sheetsOpen.add(sheet)
+  else
+    sheetsOpen.delete(sheet)
+  void renderTabbar(pageHidesTabs, true)
 }
 
 /** Clear native bar; the paper fade behind it is the web status scrim (App.vue). */

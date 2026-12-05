@@ -99,7 +99,7 @@ function setLang(v: string) {
     <div class="grid grid-cols-2 gap-2.5 mt-3">
       <div v-for="(c, i) in cards" :key="i" class="scene" :class="{ wide: (cards.length % 2 === 1 && i === cards.length - 1) || editing === i, open: editing === i }">
         <div v-if="editing === i" class="face front edit">
-          <input v-model="w" class="ink-input text-center" :placeholder="L('Word')" enterkeyhint="next" autocapitalize="none" autofocus>
+          <input v-model="w" class="ink-input text-center" :placeholder="L('Word')" enterkeyhint="next" autocapitalize="none" autofocus @keyup.enter="(($event.target as HTMLElement).nextElementSibling as HTMLInputElement | null)?.focus()">
           <input v-model="t" class="ink-input text-center" :placeholder="L('Translation')" enterkeyhint="done" autocapitalize="none" @keyup.enter="save">
           <div class="flex gap-2 mt-1">
             <button class="btn btn-ink px-3 py-1 text-xs" :disabled="!w.trim() || !t.trim()" @click="save">

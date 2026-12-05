@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import type { ConfirmOptions } from '~/composables/useConfirm'
+import { nextTick, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { answerConfirm, cancelConfirm, pendingConfirm } from '~/composables/useConfirm'
 import { haptic } from '~/services/haptics'
@@ -9,8 +10,16 @@ import { coverTabbar } from '~/services/navigation'
 // with the safe choice as the big button and the destructive verb spelled out above it.
 const sheet = ref<any>(null)
 const route = useRoute()
+// What the sheet shows: kept after the question is answered so the text and buttons
+// stay on screen through the exit animation (answering again is a no-op).
+const shown = shallowRef<ConfirmOptions | null>(null)
 
 watch(pendingConfirm, async (p) => {
+  if (p) {
+    shown.value = p
+    // before present(): the native bar must be gone as the sheet starts to rise
+    coverTabbar('confirm', true)
+  }
   await nextTick()
   // answered or cancelled from outside (Back, navigation): close the sheet too
   if (p)
@@ -30,11 +39,13 @@ function answer(ok: boolean) {
 }
 
 function onPresentedChange(e: Event) {
-  const presented = !!(e as CustomEvent<{ presented: boolean }>).detail?.presented
-  coverTabbar(presented, !!route.meta.hideTabs)
+  // Only a finished dismissal counts. If a newer question already re-presented the
+  // sheet, this late event belongs to the previous one and must not cancel it.
+  if ((e as CustomEvent<{ presented: boolean }>).detail?.presented || sheet.value?.presented)
+    return
+  coverTabbar('confirm', false)
   // swipe-down, backdrop tap or Escape: same as Cancel
-  if (!presented)
-    cancelConfirm()
+  cancelConfirm()
 }
 </script>
 
@@ -45,18 +56,18 @@ function onPresentedChange(e: Event) {
         <cap-sheet-backdrop />
         <cap-sheet-content class="confirm-sheet" role="alertdialog">
           <cap-sheet-handle />
-          <template v-if="pendingConfirm">
+          <template v-if="shown">
             <cap-sheet-title class="t-display text-2xl block mt-3 title">
-              {{ pendingConfirm.title }}
+              {{ shown.title }}
             </cap-sheet-title>
-            <cap-sheet-description v-if="pendingConfirm.message" class="t-body text-graphite block mt-2">
-              {{ pendingConfirm.message }}
+            <cap-sheet-description v-if="shown.message" class="t-body text-graphite block mt-2">
+              {{ shown.message }}
             </cap-sheet-description>
             <button class="btn w-full mt-6" @click="answer(true)">
-              {{ pendingConfirm.confirm }}
+              {{ shown.confirm }}
             </button>
             <button class="btn btn-ink w-full mt-3" @click="answer(false)">
-              {{ pendingConfirm.cancel ?? $t('common.cancel') }}
+              {{ shown.cancel ?? $t('common.cancel') }}
             </button>
           </template>
         </cap-sheet-content>

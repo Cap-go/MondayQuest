@@ -4,7 +4,6 @@ import { Capacitor } from '@capacitor/core'
 import { FileSharer } from '@capgo/capacitor-file-sharer'
 import { toast } from '@capgo/capacitor-pretty-toast'
 import { computed, ref } from 'vue'
-import { useRoute } from 'vue-router'
 import QuestIcon from '~/components/QuestIcon.vue'
 import { useL } from '~/composables/useL'
 import { ct } from '~/i18n/content'
@@ -21,10 +20,11 @@ const quest = useQuest()
 const L = useL()
 const sheet = ref<any>(null)
 const sharing = ref(false)
-const route = useRoute()
 
 function onPresentedChange(e: Event) {
-  coverTabbar(!!(e as CustomEvent<{ presented: boolean }>).detail?.presented, !!route.meta.hideTabs)
+  // restore only once the dismissal has finished (presenting covers it up front)
+  if (!(e as CustomEvent<{ presented: boolean }>).detail?.presented && !sheet.value?.presented)
+    coverTabbar('joker', false)
 }
 
 const nextMonth = computed(() => {
@@ -36,6 +36,7 @@ const title = computed(() => (props.challenge ? ct(props.challenge).title : '') 
 
 function present() {
   haptic.tap()
+  coverTabbar('joker', true)
   sheet.value?.present?.()
 }
 
