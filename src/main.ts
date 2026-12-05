@@ -8,6 +8,7 @@ import { initTransitions, setDirection } from '@capgo/capacitor-transitions/vue'
 import { createPinia } from 'pinia'
 import { createApp, watch } from 'vue'
 import App from './App.vue'
+import { cancelConfirm } from './composables/useConfirm'
 import { i18n } from './i18n'
 import { applyLanguage } from './i18n/content'
 import { router } from './router'
@@ -106,6 +107,9 @@ async function boot() {
   })
 
   CapApp.addListener('backButton', ({ canGoBack }) => {
+    // Android Back closes an open confirmation first, like a native dialog.
+    if (cancelConfirm())
+      return
     if (canGoBack) {
       setDirection('back')
       router.back()

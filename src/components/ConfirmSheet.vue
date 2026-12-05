@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { pendingConfirm } from '~/composables/useConfirm'
+import { answerConfirm, cancelConfirm, pendingConfirm } from '~/composables/useConfirm'
 import { haptic } from '~/services/haptics'
 import { coverTabbar } from '~/services/navigation'
 
@@ -11,31 +11,30 @@ const sheet = ref<any>(null)
 const route = useRoute()
 
 watch(pendingConfirm, async (p) => {
-  if (!p)
-    return
   await nextTick()
-  sheet.value?.present?.()
+  // answered or cancelled from outside (Back, navigation): close the sheet too
+  if (p)
+    sheet.value?.present?.()
+  else
+    sheet.value?.dismiss?.()
 })
 
+// The question belongs to the page that asked it: leaving that page (native navbar
+// Back, Android Back, a notification or deep link) cancels it, so it can never act
+// on a page the user has already left.
+watch(() => route.fullPath, () => cancelConfirm())
+
 function answer(ok: boolean) {
-  const p = pendingConfirm.value
-  if (!p)
-    return
-  pendingConfirm.value = null
-  p.resolve(ok)
-  haptic.tap()
-  sheet.value?.dismiss?.()
+  if (answerConfirm(ok))
+    haptic.tap()
 }
 
 function onPresentedChange(e: Event) {
   const presented = !!(e as CustomEvent<{ presented: boolean }>).detail?.presented
   coverTabbar(presented, !!route.meta.hideTabs)
   // swipe-down, backdrop tap or Escape: same as Cancel
-  if (!presented && pendingConfirm.value) {
-    const p = pendingConfirm.value
-    pendingConfirm.value = null
-    p.resolve(false)
-  }
+  if (!presented)
+    cancelConfirm()
 }
 </script>
 
