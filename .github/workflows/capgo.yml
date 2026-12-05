@@ -474,15 +474,17 @@ jobs:
             --output-retention 7d
             -a "$CAPGO_TOKEN"
           )
-          if [[ -n "${PLAY_CONFIG_JSON:-}" ]]; then
-            ARGS+=(--play-config-json "$PLAY_CONFIG_JSON")
-          elif [[ "$CAPGO_BUILD_MODE" == "release" ]]; then
+          if [[ "$CAPGO_BUILD_MODE" == "release" ]]; then
             # A release build is followed by the native baseline (new min_update_version floor) and the tag
             # move: Android users must be able to get this binary from Play, or older Android binaries
             # would stop receiving live updates with no way to upgrade. Fail before building.
-            echo "::error::PLAY_CONFIG_JSON secret is required for release builds (Play upload). Use build_mode=debug for a build that is not shipped." >&2
-            exit 1
+            if [[ -z "${PLAY_CONFIG_JSON:-}" ]]; then
+              echo "::error::PLAY_CONFIG_JSON secret is required for release builds (Play upload). Use build_mode=debug for a build that is not shipped." >&2
+              exit 1
+            fi
+            ARGS+=(--play-config-json "$PLAY_CONFIG_JSON")
           else
+            # Debug builds never reach store users: keep them off Google Play even when the secret is set.
             ARGS+=(--no-playstore-upload)
           fi
           bunx @capgo/cli@latest "${ARGS[@]}"
