@@ -66,3 +66,7 @@ a{touch-action:manipulation;text-underline-offset:3px}
 .nav-links a:not(.btn),footer a{display:inline-flex;align-items:center}
 .source-link{display:inline-flex;align-items:center;min-height:44px;margin-bottom:var(--space-2)}
 .nav-links .btn{display:inline-flex;align-items:center}
+/* safe areas (viewport-fit=cover) and wrapping */
+.wrap{padding-left:max(var(--space-5),env(safe-area-inset-left));padding-right:max(var(--space-5),env(safe-area-inset-right));padding-bottom:calc(var(--space-8) + env(safe-area-inset-bottom))}
+body{overflow-wrap:break-word}
+#get{scroll-margin-top:var(--space-5)}
