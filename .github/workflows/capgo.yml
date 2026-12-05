@@ -553,7 +553,9 @@ jobs:
             fi
             ARGS+=(--play-config-json "$PLAY_CONFIG_JSON")
           else
-            # Debug builds never reach store users: keep them off Google Play even when the secret is set.
+            # Debug builds never reach store users: keep them off Google Play even when the secret is set
+            # (the CLI also reads PLAY_CONFIG_JSON from the environment, so remove it from this process).
+            unset PLAY_CONFIG_JSON
             ARGS+=(--no-playstore-upload)
           fi
           bunx @capgo/cli@latest "${ARGS[@]}"
@@ -677,8 +679,12 @@ jobs:
               --submit-to-store-review --ios-automatic-release --store-release-notes "Bug fixes and improvements."
             )
           fi
-          # Debug builds get no App Store Connect key, so they are not uploaded to App Store Connect/TestFlight
-          # and stay a Capgo download only (like Android debug builds with --no-playstore-upload).
+          if [[ "$CAPGO_BUILD_MODE" != "release" ]]; then
+            # Debug builds get no App Store Connect key, so they are not uploaded to App Store Connect/TestFlight
+            # and stay a Capgo download only (like Android debug builds). The CLI also reads these variables
+            # from the environment, so remove them from this process too.
+            unset APPLE_KEY_ID APPLE_ISSUER_ID APPLE_KEY_CONTENT
+          fi
           bunx @capgo/cli@latest "${ARGS[@]}"
 
   # After a native release, upload the same web build (the `dist` both binaries were synced with) to the
