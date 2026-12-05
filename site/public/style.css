@@ -1,7 +1,7 @@
 @font-face{font-family:Archivo;font-weight:800;font-display:swap;src:url(/fonts/archivo-800.woff2) format('woff2')}
 @font-face{font-family:Didact;font-weight:400;font-display:swap;src:url(/fonts/didact-400.woff2) format('woff2')}
 :root{
-  --paper:#f6f4ef;--ink:#141414;--pencil:#77746e;
+  --paper:#f6f4ef;--ink:#141414;--pencil:#6b6862;
   /* spacing: 4/8-point scale */
   --space-1:.25rem;--space-2:.5rem;--space-3:.75rem;--space-4:1rem;--space-5:1.5rem;--space-6:2rem;--space-7:3rem;--space-8:4rem;--space-9:6rem;
   /* type: five sizes */
