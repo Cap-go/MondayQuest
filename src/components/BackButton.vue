@@ -28,8 +28,8 @@ function back() {
 
 <style scoped>
 .icon-btn {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
   border: 2.5px solid var(--color-ink);

@@ -7,6 +7,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import DoneStamp from '~/components/DoneStamp.vue'
 import InkCheck from '~/components/InkCheck.vue'
 import QuestIcon from '~/components/QuestIcon.vue'
+import { askConfirm } from '~/composables/useConfirm'
 import { useL } from '~/composables/useL'
 import { t } from '~/i18n'
 import { formatDate } from '~/lib/date'
@@ -91,10 +92,14 @@ onMounted(() => {
     stampDone()
 })
 
-function giveUp() {
+async function giveUp() {
   haptic.warning()
-  // eslint-disable-next-line no-alert
-  if (!window.confirm(t('detail.giveUpConfirm')))
+  const ok = await askConfirm({
+    title: L('Give up this week?'),
+    message: L('The days you ticked stay in your notebook.'),
+    confirm: t('detail.giveUp'),
+  })
+  if (!ok)
     return
   quest.abandon(props.run)
   haptic.tap()

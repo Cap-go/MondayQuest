@@ -1,6 +1,6 @@
 import type { NativeNavigationTabbarOptions } from '@capgo/capacitor-native-navigation'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { renderTabbar, TABS } from '../src/services/navigation'
+import { coverTabbar, renderTabbar, TABS } from '../src/services/navigation'
 
 const { setTabbar, platform } = vi.hoisted(() => ({
   setTabbar: vi.fn<(options: NativeNavigationTabbarOptions) => Promise<unknown>>(async () => ({})),
@@ -36,5 +36,23 @@ describe('native sidebar navigation', () => {
     await renderTabbar(true, true)
     expect(setTabbar).toHaveBeenCalledWith(expect.objectContaining({ hidden: true, animated: true, style: { placement: 'sidebar' } }))
     expect(setTabbar.mock.calls[0]?.[0].tabs).toHaveLength(4)
+  })
+
+  it('keeps the bar hidden under an open sheet across redraws, then restores the page state', async () => {
+    await renderTabbar(false)
+    coverTabbar('confirm', true)
+    expect(setTabbar.mock.lastCall?.[0].hidden).toBe(true)
+    // translated tab titles arrive while the sheet is up
+    await renderTabbar(false)
+    expect(setTabbar.mock.lastCall?.[0].hidden).toBe(true)
+    coverTabbar('confirm', false)
+    expect(setTabbar.mock.lastCall?.[0].hidden).toBe(false)
+  })
+
+  it('stays hidden on a page that hides tabs once the sheet closes', async () => {
+    await renderTabbar(true)
+    coverTabbar('joker', true)
+    coverTabbar('joker', false)
+    expect(setTabbar.mock.lastCall?.[0].hidden).toBe(true)
   })
 })

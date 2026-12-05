@@ -60,7 +60,7 @@ onBeforeUnmount(() => handles.forEach(h => void h.remove()))
     </button>
     <label class="block mt-5">
       <span class="t-label">{{ L('Talk topic') }} :</span>
-      <input v-model="draft" class="ink-input mt-1" :disabled="!editable" :placeholder="L('e.g. The power of vulnerability')" @keyup.enter="save">
+      <input v-model="draft" class="ink-input mt-1" :disabled="!editable" enterkeyhint="done" :placeholder="L('e.g. The power of vulnerability')" @keyup.enter="save">
     </label>
     <button class="btn btn-ink w-full mt-4" :disabled="!editable || !draft.trim() || (done && draft === data.topic)" @click="save">
       {{ done && draft === data.topic ? L('Talk watched ✓') : L('I watched it') }}

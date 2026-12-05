@@ -37,6 +37,22 @@ const LANGS: [string, string][] = [
 const flipped = ref<number[]>([])
 const editing = ref<number | null>(null)
 const w = ref('')
+// Enter is handled on keydown, and only a plain press counts: the keydown that confirms
+// an IME conversion (Japanese, Chinese…) reports isComposing or keyCode 229, and a held
+// key repeats. Both fields use keydown, so no stray Enter keyup can act on the next one.
+function plainEnter(e: KeyboardEvent) {
+  return !e.isComposing && e.keyCode !== 229 && !e.repeat
+}
+function wordEnter(e: KeyboardEvent) {
+  if (!plainEnter(e))
+    return
+  e.preventDefault()
+  ;((e.target as HTMLElement).nextElementSibling as HTMLInputElement | null)?.focus()
+}
+function translationEnter(e: KeyboardEvent) {
+  if (plainEnter(e))
+    save()
+}
 const t = ref('')
 const count = computed(() => cards.value.filter(c => c.w.trim() && c.t.trim()).length)
 
@@ -99,8 +115,8 @@ function setLang(v: string) {
     <div class="grid grid-cols-2 gap-2.5 mt-3">
       <div v-for="(c, i) in cards" :key="i" class="scene" :class="{ wide: (cards.length % 2 === 1 && i === cards.length - 1) || editing === i, open: editing === i }">
         <div v-if="editing === i" class="face front edit">
-          <input v-model="w" class="ink-input text-center" :placeholder="L('Word')" autofocus>
-          <input v-model="t" class="ink-input text-center text-sm" :placeholder="L('Translation')" @keyup.enter="save">
+          <input v-model="w" class="ink-input text-center" :placeholder="L('Word')" enterkeyhint="next" autocapitalize="none" autofocus @keydown.enter="wordEnter">
+          <input v-model="t" class="ink-input text-center" :placeholder="L('Translation')" enterkeyhint="done" autocapitalize="none" @keydown.enter="translationEnter">
           <div class="flex gap-2 mt-1">
             <button class="btn btn-ink px-3 py-1 text-xs" :disabled="!w.trim() || !t.trim()" @click="save">
               OK

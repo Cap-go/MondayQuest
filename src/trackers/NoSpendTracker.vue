@@ -96,7 +96,7 @@ function confirm() {
         </button>
       </div>
       <div class="flex items-end gap-2 mt-3 w-56">
-        <input v-model="custom" class="ink-input text-center" inputmode="decimal" :placeholder="L('Other amount')" @keyup.enter="addCustom">
+        <input v-model="custom" class="ink-input text-center" inputmode="decimal" enterkeyhint="done" :placeholder="L('Other amount')" @keyup.enter="addCustom">
         <button class="btn px-3 py-1" :disabled="!custom" @click="addCustom">
           +
         </button>

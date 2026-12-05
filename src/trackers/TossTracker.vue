@@ -115,7 +115,7 @@ onBeforeUnmount(() => {
 
     <label class="block">
       <span class="t-label">{{ L('Object(s) thrown away') }}</span>
-      <input v-model="name" class="ink-input mt-1" :disabled="!editable" :placeholder="L('e.g. the duplicate old charger')" @keyup.enter="toss">
+      <input v-model="name" class="ink-input mt-1" :disabled="!editable" enterkeyhint="done" :placeholder="L('e.g. the duplicate old charger')" @keyup.enter="toss">
     </label>
 
     <ul v-if="data.objects.length" class="mt-4 flex flex-wrap gap-2">

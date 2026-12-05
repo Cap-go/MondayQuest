@@ -110,7 +110,7 @@ const visible = useInView(root)
       {{ extra.data.value.task || L('No task') }}
     </p>
     <div class="flex items-center gap-3 mt-3 h-7">
-      <span class="t-label text-pencil text-[10px]">{{ L('Switches') }}</span>
+      <span class="t-label text-pencil text-[0.625rem]">{{ L('Switches') }}</span>
       <svg v-for="(c, g) in tallies" :key="g" viewBox="0 0 34 26" class="w-8 h-6">
         <line v-for="i in Math.min(4, c)" :key="i" :x1="2 + i * 6" :x2="2 + i * 6" y1="3" y2="23" stroke="var(--color-ink)" stroke-width="2.5" />
         <line v-if="c === 5" x1="3" y1="20" x2="31" y2="6" stroke="var(--color-ink)" stroke-width="2.5" />
