@@ -44,3 +44,25 @@ footer{margin-top:var(--space-8);padding-top:var(--space-5);border-top:2px solid
 .nav-links{display:flex;align-items:center;gap:var(--space-4);flex-shrink:0;white-space:nowrap}
 .source-link{display:inline-block;margin-bottom:var(--space-4);text-underline-offset:4px}
 @media (max-width:400px){nav{gap:var(--space-3)}.mark{font-size:.8125rem}.mark img{width:28px;height:28px}.nav-links{gap:var(--space-2);font-size:var(--text-sm)}.nav-links .btn{padding:var(--space-2);font-size:.75rem}}
+
+/* interaction: states, press feedback, touch */
+:root{--ease-out:cubic-bezier(.23,1,.32,1);--ink-soft:#3a3936;--paper-dim:#ebe8e0}
+html{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+a{touch-action:manipulation;text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.btn{user-select:none;-webkit-user-select:none;transition:background-color 150ms ease,color 150ms ease,transform 120ms var(--ease-out)}
+.btn:active{transform:scale(.97)}
+.btn:active{background:var(--paper-dim)}.btn.ink:active{background:var(--ink-soft)}
+@media (hover:hover) and (pointer:fine){
+  a{transition:text-decoration-color 150ms ease}
+  nav a:not(.btn):hover{text-decoration:underline}
+  footer a:hover,.doc a:hover,.grid a:hover,.source-link:hover{text-decoration-color:transparent}
+  .btn:hover{background:var(--paper-dim)}
+  .btn.ink:hover{background:var(--ink-soft)}
+}
+@media (prefers-reduced-motion:reduce){.btn{transition:background-color 150ms ease,color 150ms ease}.btn:active{transform:none}}
+/* 44px tap targets for standalone links */
+.mark,.nav-links a,footer a{min-height:44px}
+.nav-links a:not(.btn),footer a{display:inline-flex;align-items:center}
+.source-link{display:inline-flex;align-items:center;min-height:44px;margin-bottom:var(--space-2)}
+.nav-links .btn{display:inline-flex;align-items:center}
