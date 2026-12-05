@@ -19,8 +19,8 @@ name: Capgo Release
 # https://capgo.app/docs/builder/ci-ota-or-native/ and https://capgo.app/docs/live-updates/native-ota-channel-workflow/
 #
 # Versions: the native version is the root package.json `version` (plain MAJOR.MINOR.PATCH), synced into
-# both binaries (--sync-ios-version --sync-android-version, --skip-marketing-version-bump). A native release
-# requires it strictly greater than the tag's native version, so every native release ships one new version
+# both binaries (--sync-ios-version --sync-android-version, --skip-marketing-version-bump). A release-mode
+# native release requires it strictly greater than the tag's native version, so every native release ships one new version
 # on both platforms. OTA bundles are <version>+build.<run>, native baselines <version>+native.<run>.<attempt>
 # (same semver precedence as the native version, so "Updates Under Native: No" does not block them).
 #
@@ -29,7 +29,9 @@ name: Capgo Release
 # `channel set <channel> ee.forgr.mondayquest --disable-auto-update metadata` before uploading.
 #
 # Signing: iOS certificate/provisioning map/App Store Connect key and the Android keystore/Play config come
-# from GitHub secrets, as before.
+# from GitHub secrets, as before. Release-mode Android builds require PLAY_CONFIG_JSON (Play production upload):
+# the baseline and tag move raise the live update floor, so the new binary must reach Android users through
+# Play. Debug builds skip the store upload (and do not need a version bump).
 #
 # Every `build request` passes --output-upload --output-retention 7d: the finished build is kept
 # on Capgo for 7 days and can be installed in the Capgo cloud simulator.
@@ -85,10 +87,14 @@ permissions:
 # Capgo cloud build it started, which then blocks the next build slot.
 concurrency:
   # One release at a time per channel, across every ref (main, v* tags, manual runs), from detection through
-  # the tag move, so two releases can never race on the release tag. Pull request runs get their own group
-  # and only cancel each other, never a release.
-  group: ${{ github.event_name == 'pull_request' && format('capgo-pr-{0}', github.ref) || format('capgo-release-{0}', github.event.inputs.channel || 'production') }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # the tag move, so two releases can never race on the release tag or the channel. `queue: max` keeps every
+  # pending release (up to 100) instead of the default single pending slot, so a manual dispatch or a v* tag
+  # push never replaces a pending main push (or the reverse). It cannot be combined with cancel-in-progress,
+  # so each pull request run gets a unique group here and is cancelled by newer runs of the same PR through
+  # the job-level concurrency of `verify` (the only job a pull request runs).
+  group: ${{ github.event_name == 'pull_request' && format('capgo-pr-run-{0}', github.run_id) || format('capgo-release-{0}', github.event.inputs.channel || 'production') }}
+  cancel-in-progress: false
+  queue: max
 
 env:
   APP_ID: ee.forgr.mondayquest
@@ -101,6 +107,10 @@ jobs:
   verify:
     name: Lint, test and build
     runs-on: ubuntu-latest
+    # Newer pushes to a pull request cancel its older checks; release runs get a unique group (no-op).
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && format('capgo-pr-{0}', github.ref) || format('capgo-verify-{0}', github.run_id) }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -163,7 +173,9 @@ jobs:
               echo "Create it once, then re-run this workflow:"
               echo "  git tag -a $RELEASE_TAG -m 'native-version=<version of the shipped binaries>' <sha-of-the-shipped-native-release>"
               echo "  git push origin refs/tags/$RELEASE_TAG"
-              echo "If that commit is unknown, tag an older commit: the next run will then go native."
+              echo "If that commit is unknown, tag an older commit with the shipped version, then dispatch this"
+              echo "workflow with release_target=native (an auto run may still pick OTA if only web files changed"
+              echo "since that commit) and a package.json version above that native-version."
             } >&2
             exit 1
           fi
@@ -201,20 +213,35 @@ jobs:
           #    `bundle releaseType` only compares native plugin metadata, so it cannot see edits to the
           #    native projects, the Capacitor config, or the widget/entitlement sources under native/ (and
           #    the scripts that copy them into ios/).
+          #    --no-renames lists a moved file under its old path too (a move out of ios/ or native/ still
+          #    counts), and -z gives raw, unquoted paths (git quotes paths with special characters otherwise).
           NATIVE_PATHS='^(ios/|android/|capacitor\.config\.|native/|scripts/(native-setup\.sh|ios-widget-target\.rb)$)'
           if [[ -z "$RELEASE_TYPE" ]]; then
-            CHANGED_NATIVE="$(git diff --name-only "$TAG_SHA" "$GITHUB_SHA" | grep -E "$NATIVE_PATHS" || true)"
-            if [[ -n "$CHANGED_NATIVE" ]]; then
+            CHANGED_NATIVE=()
+            while IFS= read -r -d '' FILE; do
+              if [[ "$FILE" =~ $NATIVE_PATHS ]]; then CHANGED_NATIVE+=("$FILE"); fi
+            done < <(git diff --no-renames --name-only -z "$TAG_SHA" "$GITHUB_SHA")
+            if (( ${#CHANGED_NATIVE[@]} > 0 )); then
               RELEASE_TYPE=native
               echo "Native source/config changed since $RELEASE_TAG (${TAG_SHA::7}): native release"
-              while IFS= read -r FILE; do echo "  $FILE"; done <<< "$CHANGED_NATIVE"
+              printf '  %s\n' "${CHANGED_NATIVE[@]}"
             fi
           fi
 
           # Capacitor runtime bumps (@capacitor/core|ios|android) only show up in package.json and
           # bun.lock, and `bundle releaseType` only compares native plugins, so compare the resolved
-          # runtime versions with the last native release too.
-          capacitor_runtime() { git show "$1:bun.lock" 2>/dev/null | grep -oE '"@capacitor/(core|ios|android)@[^"]+"' | sort -u; }
+          # runtime versions with the last native release too. Each lock key is kept with its resolution
+          # ("@capacitor/core": ["@capacitor/core@8.5.3", and nested "<parent>/@capacitor/core" copies), so
+          # swapping which version sits at a key also counts.
+          capacitor_runtime() {
+            git show "$1:bun.lock" 2>/dev/null |
+              grep -oE '"([^"]*/)?@capacitor/(core|ios|android)":[[:space:]]*\["@capacitor/(core|ios|android)@[^"]+"' |
+              sed -E 's/:[[:space:]]*\[/ = /' | sort -u
+          }
+          if [[ -z "$RELEASE_TYPE" && -z "$(capacitor_runtime "$GITHUB_SHA")" ]]; then
+            echo "::error::Could not read the @capacitor/core|ios|android versions from bun.lock" >&2
+            exit 1
+          fi
           if [[ -z "$RELEASE_TYPE" ]] && [[ "$(capacitor_runtime "$TAG_SHA")" != "$(capacitor_runtime "$GITHUB_SHA")" ]]; then
             RELEASE_TYPE=native
             echo "Capacitor runtime changed since $RELEASE_TAG (${TAG_SHA::7}): native release"
@@ -243,7 +270,9 @@ jobs:
           elif (( A2 != R2 )); then (( A2 > R2 )) && CMP=1 || CMP=-1
           elif (( A3 != R3 )); then (( A3 > R3 )) && CMP=1 || CMP=-1
           fi
-          if [[ "$RELEASE_TYPE" == "native" && "$CMP" -le 0 ]]; then
+          #    A debug build never reaches users, never publishes a baseline nor moves the tag, so it may
+          #    reuse the released version.
+          if [[ "$RELEASE_TYPE" == "native" && "$CAPGO_BUILD_MODE" == "release" && "$CMP" -le 0 ]]; then
             echo "::error::Native release needed, but package.json version $APP_VERSION is not greater than $RELEASED_VERSION (native version at $RELEASE_TAG, the last native release). Bump \"version\" in package.json (e.g. npm version patch --no-git-tag-version), commit and push." >&2
             exit 1
           fi
@@ -263,7 +292,12 @@ jobs:
           # 6. The binaries ask for CapacitorUpdater.defaultChannel from capacitor.config.ts. When it is not
           #    set (as today) they follow the app's public default channel on Capgo, which is `production`.
           #    A native release for another channel would ship binaries that follow the wrong channel.
-          DEFAULT_CHANNEL="$(sed -n "s/^[[:space:]]*defaultChannel:[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" capacitor.config.ts | head -n 1)"
+          #    The config is evaluated (not pattern-matched), so any valid TypeScript layout is read; fail
+          #    closed if it cannot be.
+          if ! DEFAULT_CHANNEL="$(bun -e 'const { default: c } = await import(process.cwd() + "/capacitor.config.ts"); console.log(c?.plugins?.CapacitorUpdater?.defaultChannel ?? "")')"; then
+            echo "::error::Could not evaluate capacitor.config.ts to read CapacitorUpdater.defaultChannel" >&2
+            exit 1
+          fi
           DEFAULT_CHANNEL="${DEFAULT_CHANNEL:-production}"
           if [[ "$RELEASE_TYPE" == "native" && "$CAPGO_CHANNEL" != "$DEFAULT_CHANNEL" ]]; then
             echo "::error::Native releases must target '${DEFAULT_CHANNEL}' (the channel the binaries follow: CapacitorUpdater.defaultChannel in capacitor.config.ts, else the public channel); '${CAPGO_CHANNEL}' binaries would still follow '${DEFAULT_CHANNEL}'. Use a live update for this channel, or set defaultChannel first." >&2
@@ -390,6 +424,21 @@ jobs:
           name: dist
           path: dist
       - run: bunx cap sync android
+      - name: Check the release tag has not changed since detection
+        # A re-run of a failed build job reuses detect-release's old outputs (version gate, commit). If
+        # another native release moved or re-annotated the tag since then, do not start a stale cloud
+        # build. An unchanged tag still lets a failed platform be retried. Debug builds never touch the
+        # tag or the channel, so they skip this.
+        if: env.CAPGO_BUILD_MODE == 'release'
+        env:
+          DETECTED_TAG_REF: ${{ needs.detect-release.outputs.tag_ref }}
+        run: |
+          git fetch --force --quiet origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          LIVE_REF="$(git rev-parse "refs/tags/${RELEASE_TAG}")"
+          if [[ "$LIVE_REF" != "$DETECTED_TAG_REF" ]]; then
+            echo "::error::${RELEASE_TAG} changed from ${DETECTED_TAG_REF::7} to ${LIVE_REF::7} after detection. Re-run the whole workflow, not only this job." >&2
+            exit 1
+          fi
       - name: Request Android build
         env:
           CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
@@ -424,6 +473,12 @@ jobs:
           )
           if [[ -n "${PLAY_CONFIG_JSON:-}" ]]; then
             ARGS+=(--play-config-json "$PLAY_CONFIG_JSON")
+          elif [[ "$CAPGO_BUILD_MODE" == "release" ]]; then
+            # A release build is followed by the native baseline (new min_update_version floor) and the tag
+            # move: Android users must be able to get this binary from Play, or older Android binaries
+            # would stop receiving live updates with no way to upgrade. Fail before building.
+            echo "::error::PLAY_CONFIG_JSON secret is required for release builds (Play upload). Use build_mode=debug for a build that is not shipped." >&2
+            exit 1
           else
             ARGS+=(--no-playstore-upload)
           fi
@@ -449,6 +504,21 @@ jobs:
           name: dist
           path: dist
       - run: bunx cap sync ios
+      - name: Check the release tag has not changed since detection
+        # A re-run of a failed build job reuses detect-release's old outputs (version gate, commit). If
+        # another native release moved or re-annotated the tag since then, do not start a stale cloud
+        # build. An unchanged tag still lets a failed platform be retried. Debug builds never touch the
+        # tag or the channel, so they skip this.
+        if: env.CAPGO_BUILD_MODE == 'release'
+        env:
+          DETECTED_TAG_REF: ${{ needs.detect-release.outputs.tag_ref }}
+        run: |
+          git fetch --force --quiet origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          LIVE_REF="$(git rev-parse "refs/tags/${RELEASE_TAG}")"
+          if [[ "$LIVE_REF" != "$DETECTED_TAG_REF" ]]; then
+            echo "::error::${RELEASE_TAG} changed from ${DETECTED_TAG_REF::7} to ${LIVE_REF::7} after detection. Re-run the whole workflow, not only this job." >&2
+            exit 1
+          fi
       - name: Request iOS build (app + widget extension)
         env:
           CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
@@ -500,7 +570,9 @@ jobs:
   # Runs only when both platforms were built and succeeded: the channel serves iOS and Android, so
   # advancing it (or the tag) after a single-platform build ([android only], or a manual single-platform
   # run) would hand the other platform's old binary a bundle it may not support.
-  # Debug builds never reach users, so they never publish a baseline or move the release tag.
+  # Debug builds never reach users, so they never publish a baseline or move the release tag (and do not
+  # need a version bump). Release builds always submit to both stores (Android fails without
+  # PLAY_CONFIG_JSON), so the new floor never strands Android users without a binary to install.
   upload-native-baseline:
     name: Native baseline bundle (Capgo)
     runs-on: ubuntu-latest
@@ -530,18 +602,26 @@ jobs:
       - name: Check the live release tag before touching the channel
         # A re-run of a failed job reuses detect-release's old outputs, so the live tag must still be
         # exactly where detection saw it (the version gate was checked against it), or already on this
-        # commit (a retry after a failed tag push). Anything else means another release moved it:
-        # stop before the baseline upload could roll the channel or its floor back.
+        # commit with this run's native version (a retry after a tag push whose job then failed).
+        # Anything else means another release moved or re-annotated it: stop before the baseline upload
+        # could roll the channel or its floor back. The accepted ref is the lease of the tag move.
+        id: tag-check
         env:
           DETECTED_TAG_REF: ${{ needs.detect-release.outputs.tag_ref }}
+          APP_VERSION: ${{ needs.detect-release.outputs.app_version }}
         run: |
           git fetch --force --quiet origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
           LIVE_REF="$(git rev-parse "refs/tags/${RELEASE_TAG}")"
           LIVE_SHA="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
-          if [[ "$LIVE_REF" != "$DETECTED_TAG_REF" && "$LIVE_SHA" != "$GITHUB_SHA" ]]; then
-            echo "::error::${RELEASE_TAG} changed since detection (now ${LIVE_SHA::7}): another native release shipped. Re-run the whole workflow, not only this job." >&2
+          LIVE_VERSION=
+          if [[ "$(git cat-file -t "$LIVE_REF")" == "tag" ]]; then
+            LIVE_VERSION="$(git for-each-ref --format='%(contents)' "refs/tags/${RELEASE_TAG}" | sed -n 's/^native-version=//p' | head -n 1)"
+          fi
+          if [[ "$LIVE_REF" != "$DETECTED_TAG_REF" ]] && [[ "$LIVE_SHA" != "$GITHUB_SHA" || "$LIVE_VERSION" != "$APP_VERSION" ]]; then
+            echo "::error::${RELEASE_TAG} changed since detection (now ${LIVE_SHA::7}, native-version ${LIVE_VERSION:-none}): another native release shipped or the tag was corrected. Re-run the whole workflow, not only this job." >&2
             exit 1
           fi
+          echo "accepted_ref=${LIVE_REF}" >> "$GITHUB_OUTPUT"
           echo "${RELEASE_TAG} at ${LIVE_SHA::7}: OK"
       - name: Stop if a newer run already shipped to the channel
         # A retried older run could replace a newer live update (OTA releases never move the release
@@ -550,6 +630,7 @@ jobs:
         # holds a bundle from a later run.
         env:
           CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
+          APP_VERSION: ${{ needs.detect-release.outputs.app_version }}
         run: |
           : "${CAPGO_TOKEN:?Missing CAPGO_TOKEN secret}"
           # Fail closed: if the channel's bundle cannot be read, this run cannot prove it is the newest.
@@ -568,6 +649,16 @@ jobs:
           if [[ -n "$CURRENT_RUN" && "$CURRENT_RUN" -gt "$GITHUB_RUN_NUMBER" ]]; then
             echo "::error::${CAPGO_CHANNEL} already has ${CURRENT} from run ${CURRENT_RUN}, newer than this run (${GITHUB_RUN_NUMBER}). Not replacing it with an older build." >&2
             exit 1
+          fi
+          # A native baseline with a higher native version already on the channel (a newer native release
+          # that uploaded its baseline but did not move the tag) must not be replaced by a lower floor,
+          # whatever the run numbers: finish that release instead.
+          if [[ "$CURRENT" == *"+native."* ]]; then
+            CURRENT_VERSION="${CURRENT%%+*}"
+            if [[ "$(printf '%s\n%s\n' "$CURRENT_VERSION" "$APP_VERSION" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" != "$APP_VERSION" ]]; then
+              echo "::error::${CAPGO_CHANNEL} holds native baseline ${CURRENT}, above this release's native version ${APP_VERSION}. Finish that release (re-run its failed job) instead of lowering the floor." >&2
+              exit 1
+            fi
           fi
       - name: Use the metadata update strategy on the channel
         env:
@@ -597,18 +688,22 @@ jobs:
       - name: Move the release tag to this commit
         env:
           APP_VERSION: ${{ needs.detect-release.outputs.app_version }}
+          ACCEPTED_REF: ${{ steps.tag-check.outputs.accepted_ref }}
         run: |
-          # The tag only ever moves forward along history: refuse if it already points at a commit
-          # this one does not descend from (another release got there first). The lease makes the
-          # push fail if the tag changed after we read it.
+          # The lease is the raw tag ref accepted before the baseline upload (the tag object for an
+          # annotated tag): if the tag moved or was re-annotated since, fail instead of overwriting it.
           git fetch --force --quiet origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          OLD_REF="$(git rev-parse "refs/tags/${RELEASE_TAG}")"
+          if [[ -z "$ACCEPTED_REF" || "$OLD_REF" != "$ACCEPTED_REF" ]]; then
+            echo "::error::${RELEASE_TAG} changed from ${ACCEPTED_REF::7} to ${OLD_REF::7} after the baseline upload was approved. Not moving it; re-run the whole workflow." >&2
+            exit 1
+          fi
+          # The tag only ever moves forward along history (re-checked; detection already required it).
           OLD_SHA="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
           if ! git merge-base --is-ancestor "$OLD_SHA" "$GITHUB_SHA"; then
             echo "::error::${RELEASE_TAG} is at ${OLD_SHA}, which ${GITHUB_SHA} does not descend from. Not moving it backward." >&2
             exit 1
           fi
-          # Lease on the tag ref as the remote advertises it (the tag object for an annotated tag).
-          OLD_REF="$(git rev-parse "refs/tags/${RELEASE_TAG}")"
           # Annotated, recording the native version these binaries ship, for the next run's floor.
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             tag -f -a "$RELEASE_TAG" -m "native-version=${APP_VERSION}" "$GITHUB_SHA"
