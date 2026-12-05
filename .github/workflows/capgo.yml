@@ -474,6 +474,7 @@ jobs:
         env:
           CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
           DETECTED_TAG_REF: ${{ needs.detect-release.outputs.tag_ref }}
+          APP_VERSION: ${{ needs.detect-release.outputs.app_version }}
         run: |
           : "${CAPGO_TOKEN:?Missing CAPGO_TOKEN secret}"
           git fetch --force --quiet origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
@@ -497,6 +498,17 @@ jobs:
           if [[ -n "$CURRENT_RUN" && "$CURRENT_RUN" -gt "$GITHUB_RUN_NUMBER" ]]; then
             echo "::error::${CAPGO_CHANNEL} already has ${CURRENT} from run ${CURRENT_RUN}, newer than this run (${GITHUB_RUN_NUMBER}). Not submitting older binaries to the stores; start a new release run instead." >&2
             exit 1
+          fi
+          # A native baseline with a higher native version already on the channel (a newer native release
+          # that uploaded its baseline but did not move the tag) makes upload-native-baseline refuse this
+          # run after its store submission, whatever the run numbers: apply that same check before any
+          # cloud build. An equal version is a retry of an unfinished release and may complete.
+          if [[ "$CURRENT" == *"+native."* ]]; then
+            CURRENT_VERSION="${CURRENT%%+*}"
+            if [[ "$(printf '%s\n%s\n' "$CURRENT_VERSION" "$APP_VERSION" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" != "$APP_VERSION" ]]; then
+              echo "::error::${CAPGO_CHANNEL} holds native baseline ${CURRENT}, above this release's native version ${APP_VERSION}. Finish that release (re-run its failed job) instead of submitting lower binaries to the stores." >&2
+              exit 1
+            fi
           fi
       - name: Request Android build
         env:
@@ -576,6 +588,7 @@ jobs:
         env:
           CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
           DETECTED_TAG_REF: ${{ needs.detect-release.outputs.tag_ref }}
+          APP_VERSION: ${{ needs.detect-release.outputs.app_version }}
         run: |
           : "${CAPGO_TOKEN:?Missing CAPGO_TOKEN secret}"
           git fetch --force --quiet origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
@@ -599,6 +612,17 @@ jobs:
           if [[ -n "$CURRENT_RUN" && "$CURRENT_RUN" -gt "$GITHUB_RUN_NUMBER" ]]; then
             echo "::error::${CAPGO_CHANNEL} already has ${CURRENT} from run ${CURRENT_RUN}, newer than this run (${GITHUB_RUN_NUMBER}). Not submitting older binaries to the stores; start a new release run instead." >&2
             exit 1
+          fi
+          # A native baseline with a higher native version already on the channel (a newer native release
+          # that uploaded its baseline but did not move the tag) makes upload-native-baseline refuse this
+          # run after its store submission, whatever the run numbers: apply that same check before any
+          # cloud build. An equal version is a retry of an unfinished release and may complete.
+          if [[ "$CURRENT" == *"+native."* ]]; then
+            CURRENT_VERSION="${CURRENT%%+*}"
+            if [[ "$(printf '%s\n%s\n' "$CURRENT_VERSION" "$APP_VERSION" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" != "$APP_VERSION" ]]; then
+              echo "::error::${CAPGO_CHANNEL} holds native baseline ${CURRENT}, above this release's native version ${APP_VERSION}. Finish that release (re-run its failed job) instead of submitting lower binaries to the stores." >&2
+              exit 1
+            fi
           fi
       - name: Request iOS build (app + widget extension)
         env:

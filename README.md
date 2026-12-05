@@ -83,8 +83,11 @@ Repository secrets:
 | `CAPGO_TOKEN` | everything |
 | `BUILD_CERTIFICATE_BASE64`, `P12_PASSWORD` | iOS signing |
 | `CAPGO_IOS_PROVISIONING_MAP` | profiles for `ee.forgr.mondayquest` **and** `ee.forgr.mondayquest.widget` |
-| `APP_STORE_CONNECT_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_ISSUER_ID`, `APPLE_KEY_CONTENT` | TestFlight upload |
+| `APP_STORE_CONNECT_TEAM_ID` | iOS signing team |
+| `APPLE_KEY_ID`, `APPLE_ISSUER_ID`, `APPLE_KEY_CONTENT` | App Store Connect upload and App Store review submission; **required for release iOS builds** |
 | `ANDROID_KEYSTORE_FILE`, `KEYSTORE_KEY_ALIAS`, `KEYSTORE_KEY_PASSWORD`, `KEYSTORE_STORE_PASSWORD` | Android signing |
-| `PLAY_CONFIG_JSON` (optional) | Play upload; without it the build only produces a download link |
+| `PLAY_CONFIG_JSON` | Google Play upload (production track); **required for release Android builds** |
+
+A release native build (the default `build_mode=release`) is followed by the native baseline, which raises the live update floor, so it must reach both stores: the workflow fails before building if `PLAY_CONFIG_JSON` or the App Store Connect API key is missing for a selected platform. Only `build_mode=debug` (manual dispatch) works without them: debug builds are never submitted for store review, are kept off Google Play, never publish a baseline or move the release tag, and are only available as a download link (kept 7 days).
 
 In the Apple Developer portal, enable **App Groups**, **HealthKit** and **Live Activities** for the app ID, and **App Groups** for the widget ID. AlarmKit needs iOS 26; older iOS falls back to a notification.
