@@ -41,6 +41,12 @@ const w = ref('')
 // next field: its keyup reports isComposing false, so remember what keydown said.
 // Every keydown, not just .enter: Chromium reports that keydown's key as "Process".
 let imeEnter = false
+function trackIme(e: KeyboardEvent) {
+  const ime = e.isComposing || e.keyCode === 229
+  // only Enter (or an IME key) updates it, so Shift pressed before Enter is released keeps it
+  if (ime || e.key === 'Enter')
+    imeEnter = ime
+}
 function nextField(e: KeyboardEvent) {
   if (imeEnter) {
     imeEnter = false
@@ -110,7 +116,7 @@ function setLang(v: string) {
     <div class="grid grid-cols-2 gap-2.5 mt-3">
       <div v-for="(c, i) in cards" :key="i" class="scene" :class="{ wide: (cards.length % 2 === 1 && i === cards.length - 1) || editing === i, open: editing === i }">
         <div v-if="editing === i" class="face front edit">
-          <input v-model="w" class="ink-input text-center" :placeholder="L('Word')" enterkeyhint="next" autocapitalize="none" autofocus @keydown="imeEnter = $event.isComposing || $event.keyCode === 229" @keyup.enter="nextField">
+          <input v-model="w" class="ink-input text-center" :placeholder="L('Word')" enterkeyhint="next" autocapitalize="none" autofocus @keydown="trackIme" @keyup.enter="nextField">
           <input v-model="t" class="ink-input text-center" :placeholder="L('Translation')" enterkeyhint="done" autocapitalize="none" @keyup.enter="save">
           <div class="flex gap-2 mt-1">
             <button class="btn btn-ink px-3 py-1 text-xs" :disabled="!w.trim() || !t.trim()" @click="save">
