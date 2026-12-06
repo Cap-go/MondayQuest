@@ -90,13 +90,19 @@ Repository secrets:
 
 A release native build (the default `build_mode=release`) of **both** platforms is followed by the native baseline, which raises the live update floor and moves the release tag, so it must reach both stores. A single-platform release build (a manual `native_platform` choice, or a commit message containing `[android only]`) skips the baseline and leaves the tag where it is. In release mode the workflow fails before building if `PLAY_CONFIG_JSON` or the App Store Connect API key is missing for a selected platform. Only `build_mode=debug` (manual dispatch) works without them: debug builds are never uploaded to App Store Connect/TestFlight or Google Play (the workflow passes no App Store Connect key and `--no-playstore-upload`), never publish a baseline or move the release tag, and are only available as a download link (kept 7 days).
 
-**Bootstrap (once, before the first release).** Every push or manual run except pull requests starts by reading the release marker tag `capgo-native-production` (`capgo-native-<channel>` for other channels), and fails until it exists. Create it as an annotated tag on the commit of the binaries already in the stores, with their native version in the message:
+**Bootstrap (once, before the first release).** Every push or manual run except pull requests starts by reading the release marker tag `capgo-native-production` (`capgo-native-<channel>` for other channels). Until it exists, every automatic run fails, so no live update can reach the installed binaries before a native baseline is recorded. There are two ways to create it:
+
+**(a) You know the exact commit the store binaries were built from.** Tag that commit with their native version, then re-run the workflow. For this app that is `08fcaff`: its `package.json` is `1.1.23`, run 46571588170 of the previous workflow built both platforms from it as 1.1.23 (Google Play production versionCode 17, App Store Connect upload), it is the last successful native build, and later commits only change `site/`:
 
 ```sh
 git tag -a capgo-native-production -m 'native-version=1.1.23' 08fcafff6460550c236e13ce2513ba8ff473ee26
 git push origin refs/tags/capgo-native-production
 ```
 
-The next native release then needs a `package.json` version above `1.1.23`. Tag exactly the commit the shipped binaries were built from, never an older one: native changes made before the tag are not detected, so a later web bundle could reach binaries whose native code does not match it. If the shipped commit is not certain, make the first release native anyway by running the workflow manually with `release_target=native`.
+The next native release then needs a `package.json` version above `1.1.23`. Tag only the exact commit, never an older one.
+
+**(b) The shipped commit is not known exactly.** Do not guess and do not tag an older commit: native changes made before the tag would go undetected, and a later web bundle could reach binaries whose native code does not match it. Instead, set `version` in `package.json` above the version in both stores, commit and push (that push fails at detection, which is expected), then run **Capgo Release** manually with `release_target=native`, `build_mode=release` and `native_platform=both`. That run builds and submits both platforms, uploads the native baseline, and creates the tag on its own commit with `native-version=<package.json version>`. If the tag appears while that run is in progress, it stops instead of overwriting it.
+
+Use path (b) instead of (a) if the binaries live in either store turn out not to come from `08fcaff`.
 
 In the Apple Developer portal, enable **App Groups**, **HealthKit** and **Live Activities** for the app ID, and **App Groups** for the widget ID. AlarmKit needs iOS 26; older iOS falls back to a notification.

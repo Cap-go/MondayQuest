@@ -9,7 +9,8 @@ name: Capgo Release
 # successful native release (both platforms built in release mode + baseline uploaded). It is an annotated
 # tag whose message is `native-version=<version of those binaries>`. Only upload-native-baseline moves it, so
 # a failed release never "forgets" native changes: they stay in the tag..HEAD diff until a release succeeds.
-# If the tag does not exist the run fails (see detect-release for how to create it). Correct the tag by hand
+# If the tag does not exist, automatic runs fail; a manual release_target=native release (release mode, both
+# platforms) bootstraps it (see detect-release). Correct the tag by hand
 # only while no Capgo Release run is queued or running (the release concurrency group serializes every
 # workflow tag move and upload; a hand edit is outside it).
 #
@@ -147,6 +148,9 @@ jobs:
       # Release tag object as detection saw it (tag object for an annotated tag, which carries the
       # native-version note), so later jobs can tell if it moved or was re-annotated.
       tag_ref: ${{ steps.release-type.outputs.tag_ref }}
+      # true for a bootstrap native release (manual, release mode, both platforms, no release tag yet):
+      # tag_ref and released_version are empty, and upload-native-baseline creates the tag.
+      bootstrap: ${{ steps.release-type.outputs.bootstrap }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -162,6 +166,7 @@ jobs:
         env:
           CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
           RELEASE_TARGET: ${{ github.event.inputs.release_target || 'auto' }}
+          NATIVE_PLATFORM: ${{ github.event.inputs.native_platform || 'both' }}
         run: |
           : "${CAPGO_TOKEN:?Missing CAPGO_TOKEN secret}"
           SEMVER='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
@@ -171,42 +176,69 @@ jobs:
           fi
 
           # 0. The release tag marks the last successful native release. Without it we cannot tell
-          #    which native changes are already in the stores, so fail closed.
-          if ! git rev-parse -q --verify "refs/tags/${RELEASE_TAG}^{commit}" >/dev/null; then
-            {
-              echo "::error::Release tag '$RELEASE_TAG' not found."
-              echo "It must point at the commit the binaries currently in the stores were built from."
-              echo "Create it once, then re-run this workflow:"
-              echo "  git tag -a $RELEASE_TAG -m 'native-version=<version of the shipped binaries>' <sha-of-the-shipped-native-release>"
-              echo "  git push origin refs/tags/$RELEASE_TAG"
-              echo "If that commit is unknown, tag an older commit with the shipped version, then dispatch this"
-              echo "workflow with release_target=native (an auto run may still pick OTA if only web files changed"
-              echo "since that commit) and a package.json version above that native-version."
-            } >&2
-            exit 1
-          fi
-          TAG_SHA="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
+          #    which native changes are already in the stores, so every automatic run fails closed (no live
+          #    update or diff-based routing can happen before a native baseline exists). The one exception
+          #    is the bootstrap: a manual release-mode native release of both platforms, which rebuilds every
+          #    native change anyway, uploads the first baseline and creates the tag (upload-native-baseline).
           APP_VERSION="$(jq -r '.version // empty' package.json)"
-          # The native version of the binaries released at the tag. A tag made by this workflow is
-          # annotated "native-version=<version>"; annotate the one-time bootstrap tag the same way with the
-          # version of the shipped binaries. A tag without that note falls back to package.json at the tag.
-          # Only an annotated tag has its own message (for a lightweight tag, %(contents) is the commit's,
-          # which must never set the version).
-          TAG_REF="$(git rev-parse "refs/tags/${RELEASE_TAG}")"
+          BOOTSTRAP=false
+          TAG_REF=
+          TAG_SHA=
           RELEASED_VERSION=
-          if [[ "$(git cat-file -t "$TAG_REF")" == "tag" ]]; then
-            RELEASED_VERSION="$(git for-each-ref --format='%(contents)' "refs/tags/${RELEASE_TAG}" | sed -n 's/^native-version=//p' | head -n 1)"
-          fi
-          if [[ -z "$RELEASED_VERSION" ]]; then
-            RELEASED_VERSION="$(git show "${TAG_SHA}:package.json" | jq -r '.version // empty')"
-          fi
-          for V in "$APP_VERSION" "$RELEASED_VERSION"; do
-            if [[ ! "$V" =~ $SEMVER ]]; then
-              echo "::error::Version '$V' must be MAJOR.MINOR.PATCH (package.json version is the native app version)" >&2
+          if ! git rev-parse -q --verify "refs/tags/${RELEASE_TAG}^{commit}" >/dev/null; then
+            if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" || "$RELEASE_TARGET" != "native" || "$CAPGO_BUILD_MODE" != "release" ]]; then
+              {
+                echo "::error::Release tag '$RELEASE_TAG' not found, so this run cannot tell which native changes are already in the stores."
+                echo "Bootstrap it once, either way:"
+                echo "- If you know the exact commit the store binaries were built from, tag that commit with their native version:"
+                echo "    git tag -a $RELEASE_TAG -m 'native-version=<version of the shipped binaries>' <sha-of-that-exact-commit>"
+                echo "    git push origin refs/tags/$RELEASE_TAG"
+                echo "- Otherwise set package.json \"version\" above the version in the stores, commit and push, then run this"
+                echo "  workflow manually with release_target=native (build_mode=release, native_platform=both): that run"
+                echo "  builds and ships both platforms and creates the tag."
+                echo "Until the tag exists every automatic run fails here."
+              } >&2
               exit 1
             fi
-          done
-          echo "Release tag $RELEASE_TAG at ${TAG_SHA::7} (native version $RELEASED_VERSION), HEAD version $APP_VERSION"
+            if [[ "$NATIVE_PLATFORM" != "both" ]]; then
+              echo "::error::Bootstrap native release (no '$RELEASE_TAG' tag yet) must build both platforms: the baseline and the tag only follow a release of both. Re-run with native_platform=both." >&2
+              exit 1
+            fi
+            # The checkout fetched every tag; confirm on origin too (fail closed if it cannot be read).
+            RC=0
+            git ls-remote --exit-code origin "refs/tags/${RELEASE_TAG}" >/dev/null || RC=$?
+            if [[ "$RC" -ne 2 ]]; then
+              echo "::error::'$RELEASE_TAG' is missing from this checkout but origin reports it (or cannot be read, exit $RC). Re-run the whole workflow." >&2
+              exit 1
+            fi
+            if [[ ! "$APP_VERSION" =~ $SEMVER ]]; then
+              echo "::error::Version '$APP_VERSION' must be MAJOR.MINOR.PATCH (package.json version is the native app version)" >&2
+              exit 1
+            fi
+            BOOTSTRAP=true
+            echo "::notice::No '$RELEASE_TAG' tag: bootstrap native release of $APP_VERSION. package.json version must be above the version in the stores (not checkable here). The tag is created on ${GITHUB_SHA::7} once both platforms and the baseline succeed."
+          else
+            TAG_SHA="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
+            # The native version of the binaries released at the tag. A tag made by this workflow is
+            # annotated "native-version=<version>"; annotate a bootstrap tag made by hand the same way with the
+            # version of the shipped binaries. A tag without that note falls back to package.json at the tag.
+            # Only an annotated tag has its own message (for a lightweight tag, %(contents) is the commit's,
+            # which must never set the version).
+            TAG_REF="$(git rev-parse "refs/tags/${RELEASE_TAG}")"
+            if [[ "$(git cat-file -t "$TAG_REF")" == "tag" ]]; then
+              RELEASED_VERSION="$(git for-each-ref --format='%(contents)' "refs/tags/${RELEASE_TAG}" | sed -n 's/^native-version=//p' | head -n 1)"
+            fi
+            if [[ -z "$RELEASED_VERSION" ]]; then
+              RELEASED_VERSION="$(git show "${TAG_SHA}:package.json" | jq -r '.version // empty')"
+            fi
+            for V in "$APP_VERSION" "$RELEASED_VERSION"; do
+              if [[ ! "$V" =~ $SEMVER ]]; then
+                echo "::error::Version '$V' must be MAJOR.MINOR.PATCH (package.json version is the native app version)" >&2
+                exit 1
+              fi
+            done
+            echo "Release tag $RELEASE_TAG at ${TAG_SHA::7} (native version $RELEASED_VERSION), HEAD version $APP_VERSION"
+          fi
 
           # 1. A manual choice from the Actions tab always wins.
           case "$RELEASE_TARGET" in
@@ -269,12 +301,16 @@ jobs:
           # 4. A native release (also a forced one) must ship a new version on both platforms:
           #    package.json version strictly greater than the tag's native version. A live update must not
           #    go below it either (its bundle would sort under the installed native version and be blocked).
-          IFS=. read -r A1 A2 A3 <<< "$APP_VERSION"
-          IFS=. read -r R1 R2 R3 <<< "$RELEASED_VERSION"
-          CMP=0
-          if (( A1 != R1 )); then (( A1 > R1 )) && CMP=1 || CMP=-1
-          elif (( A2 != R2 )); then (( A2 > R2 )) && CMP=1 || CMP=-1
-          elif (( A3 != R3 )); then (( A3 > R3 )) && CMP=1 || CMP=-1
+          #    A bootstrap release has no tag to compare with (its version must be above the stores').
+          CMP=1
+          if [[ "$BOOTSTRAP" != "true" ]]; then
+            IFS=. read -r A1 A2 A3 <<< "$APP_VERSION"
+            IFS=. read -r R1 R2 R3 <<< "$RELEASED_VERSION"
+            CMP=0
+            if (( A1 != R1 )); then (( A1 > R1 )) && CMP=1 || CMP=-1
+            elif (( A2 != R2 )); then (( A2 > R2 )) && CMP=1 || CMP=-1
+            elif (( A3 != R3 )); then (( A3 > R3 )) && CMP=1 || CMP=-1
+            fi
           fi
           #    A debug build never reaches users, never publishes a baseline nor moves the tag, so it may
           #    reuse the released version.
@@ -290,7 +326,8 @@ jobs:
           # 5. A native release must descend from the last native release, or the tag could not move
           #    forward after the builds. Checked here, before any build or channel change, so a rejected
           #    release never touches the channel. (The tag move re-checks it against the live tag.)
-          if [[ "$RELEASE_TYPE" == "native" ]] && ! git merge-base --is-ancestor "$TAG_SHA" "$GITHUB_SHA"; then
+          #    (A bootstrap release has no tag yet: it creates it on this commit.)
+          if [[ "$RELEASE_TYPE" == "native" && "$BOOTSTRAP" != "true" ]] && ! git merge-base --is-ancestor "$TAG_SHA" "$GITHUB_SHA"; then
             echo "::error::Native release from ${GITHUB_SHA::7}, which does not descend from $RELEASE_TAG (${TAG_SHA::7}). Release native builds from a commit that contains the last native release (e.g. main)." >&2
             exit 1
           fi
@@ -312,6 +349,7 @@ jobs:
 
           {
             echo "tag_ref=$TAG_REF"
+            echo "bootstrap=$BOOTSTRAP"
             echo "release_type=$RELEASE_TYPE"
             echo "app_version=$APP_VERSION"
             echo "released_version=$RELEASED_VERSION"
@@ -474,14 +512,28 @@ jobs:
         env:
           CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
           DETECTED_TAG_REF: ${{ needs.detect-release.outputs.tag_ref }}
+          BOOTSTRAP: ${{ needs.detect-release.outputs.bootstrap }}
           APP_VERSION: ${{ needs.detect-release.outputs.app_version }}
         run: |
           : "${CAPGO_TOKEN:?Missing CAPGO_TOKEN secret}"
-          git fetch --force --quiet origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
-          LIVE_REF="$(git rev-parse "refs/tags/${RELEASE_TAG}")"
-          if [[ "$LIVE_REF" != "$DETECTED_TAG_REF" ]]; then
-            echo "::error::${RELEASE_TAG} changed from ${DETECTED_TAG_REF::7} to ${LIVE_REF::7} after detection. Re-run the whole workflow, not only this job." >&2
-            exit 1
+          if [[ "$BOOTSTRAP" == "true" ]]; then
+            # Bootstrap: detection found no release tag and this run creates it, so it must still be absent.
+            RC=0
+            git ls-remote --exit-code origin "refs/tags/${RELEASE_TAG}" >/dev/null || RC=$?
+            if [[ "$RC" -eq 0 ]]; then
+              echo "::error::${RELEASE_TAG} was created after this bootstrap run's detection. Re-run the whole workflow, not only this job." >&2
+              exit 1
+            elif [[ "$RC" -ne 2 ]]; then
+              echo "::error::Could not read ${RELEASE_TAG} from origin (exit ${RC}); not building." >&2
+              exit 1
+            fi
+          else
+            git fetch --force --quiet origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+            LIVE_REF="$(git rev-parse "refs/tags/${RELEASE_TAG}")"
+            if [[ "$LIVE_REF" != "$DETECTED_TAG_REF" ]]; then
+              echo "::error::${RELEASE_TAG} changed from ${DETECTED_TAG_REF::7} to ${LIVE_REF::7} after detection. Re-run the whole workflow, not only this job." >&2
+              exit 1
+            fi
           fi
           # Same newer-run rule as the upload jobs (bundle names carry the run number): fail closed.
           if ! OUT="$(bunx @capgo/cli@latest channel currentBundle "$CAPGO_CHANNEL" "$APP_ID" --quiet -a "$CAPGO_TOKEN")"; then
@@ -590,14 +642,28 @@ jobs:
         env:
           CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
           DETECTED_TAG_REF: ${{ needs.detect-release.outputs.tag_ref }}
+          BOOTSTRAP: ${{ needs.detect-release.outputs.bootstrap }}
           APP_VERSION: ${{ needs.detect-release.outputs.app_version }}
         run: |
           : "${CAPGO_TOKEN:?Missing CAPGO_TOKEN secret}"
-          git fetch --force --quiet origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
-          LIVE_REF="$(git rev-parse "refs/tags/${RELEASE_TAG}")"
-          if [[ "$LIVE_REF" != "$DETECTED_TAG_REF" ]]; then
-            echo "::error::${RELEASE_TAG} changed from ${DETECTED_TAG_REF::7} to ${LIVE_REF::7} after detection. Re-run the whole workflow, not only this job." >&2
-            exit 1
+          if [[ "$BOOTSTRAP" == "true" ]]; then
+            # Bootstrap: detection found no release tag and this run creates it, so it must still be absent.
+            RC=0
+            git ls-remote --exit-code origin "refs/tags/${RELEASE_TAG}" >/dev/null || RC=$?
+            if [[ "$RC" -eq 0 ]]; then
+              echo "::error::${RELEASE_TAG} was created after this bootstrap run's detection. Re-run the whole workflow, not only this job." >&2
+              exit 1
+            elif [[ "$RC" -ne 2 ]]; then
+              echo "::error::Could not read ${RELEASE_TAG} from origin (exit ${RC}); not building." >&2
+              exit 1
+            fi
+          else
+            git fetch --force --quiet origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+            LIVE_REF="$(git rev-parse "refs/tags/${RELEASE_TAG}")"
+            if [[ "$LIVE_REF" != "$DETECTED_TAG_REF" ]]; then
+              echo "::error::${RELEASE_TAG} changed from ${DETECTED_TAG_REF::7} to ${LIVE_REF::7} after detection. Re-run the whole workflow, not only this job." >&2
+              exit 1
+            fi
           fi
           # Same newer-run rule as the upload jobs (bundle names carry the run number): fail closed.
           if ! OUT="$(bunx @capgo/cli@latest channel currentBundle "$CAPGO_CHANNEL" "$APP_ID" --quiet -a "$CAPGO_TOKEN")"; then
@@ -737,8 +803,24 @@ jobs:
         id: tag-check
         env:
           DETECTED_TAG_REF: ${{ needs.detect-release.outputs.tag_ref }}
+          BOOTSTRAP: ${{ needs.detect-release.outputs.bootstrap }}
           APP_VERSION: ${{ needs.detect-release.outputs.app_version }}
         run: |
+          if [[ "$BOOTSTRAP" == "true" ]]; then
+            # Bootstrap: the tag must still be absent (the tag creation below leases on that too).
+            RC=0
+            git ls-remote --exit-code origin "refs/tags/${RELEASE_TAG}" >/dev/null || RC=$?
+            if [[ "$RC" -eq 0 ]]; then
+              echo "::error::${RELEASE_TAG} was created after this bootstrap run's detection: another release or a hand-made tag now defines the baseline. Not touching the channel; re-run the whole workflow." >&2
+              exit 1
+            elif [[ "$RC" -ne 2 ]]; then
+              echo "::error::Could not read ${RELEASE_TAG} from origin (exit ${RC}); not publishing." >&2
+              exit 1
+            fi
+            echo "accepted_ref=" >> "$GITHUB_OUTPUT"
+            echo "${RELEASE_TAG} still absent: bootstrap OK"
+            exit 0
+          fi
           git fetch --force --quiet origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
           LIVE_REF="$(git rev-parse "refs/tags/${RELEASE_TAG}")"
           LIVE_SHA="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
@@ -822,7 +904,18 @@ jobs:
         env:
           APP_VERSION: ${{ needs.detect-release.outputs.app_version }}
           ACCEPTED_REF: ${{ steps.tag-check.outputs.accepted_ref }}
+          BOOTSTRAP: ${{ needs.detect-release.outputs.bootstrap }}
         run: |
+          if [[ "$BOOTSTRAP" == "true" ]]; then
+            # Bootstrap: create the tag on this commit. The empty lease value means "must not exist on
+            # origin": if anyone created it since the check, the push is rejected instead of overwriting it.
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              tag -f -a "$RELEASE_TAG" -m "native-version=${APP_VERSION}" "$GITHUB_SHA"
+            NEW_REF="$(git rev-parse "refs/tags/${RELEASE_TAG}")"
+            git push --force-with-lease="refs/tags/${RELEASE_TAG}:" origin "${NEW_REF}:refs/tags/${RELEASE_TAG}"
+            echo "${RELEASE_TAG} created at ${GITHUB_SHA} (native-version=${APP_VERSION})"
+            exit 0
+          fi
           # The lease is the raw tag ref accepted before the baseline upload (the tag object for an
           # annotated tag): if the tag moved or was re-annotated since, fail instead of overwriting it.
           git fetch --force --quiet origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
