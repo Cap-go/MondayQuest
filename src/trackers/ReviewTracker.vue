@@ -57,7 +57,7 @@ function save() {
             <p class="t-label text-graphite">
               {{ L('Level') }} {{ level.roman }}
             </p>
-            <p class="t-label text-pencil text-[10px]">
+            <p class="t-label text-pencil text-[0.625rem]">
               {{ score }}/{{ rows.length }}
             </p>
           </div>
@@ -81,7 +81,7 @@ function save() {
         <button class="btn px-3 py-1" :disabled="page === 0" :aria-label="L('Previous page')" @click="flip(-1)">
           ←
         </button>
-        <span class="t-label text-pencil self-center text-[10px]">{{ page + 1 }} / {{ levels.length }}</span>
+        <span class="t-label text-pencil self-center text-[0.625rem]">{{ page + 1 }} / {{ levels.length }}</span>
         <button class="btn px-3 py-1" :disabled="page === levels.length - 1" :aria-label="L('Next page')" @click="flip(1)">
           →
         </button>
@@ -94,7 +94,7 @@ function save() {
       {{ data.note || '—' }}
     </p>
     <div v-else class="flex items-end gap-2 mt-1">
-      <input v-model="note" class="ink-input flex-1" :placeholder="L('I still walk every morning')" @keyup.enter="save">
+      <input v-model="note" class="ink-input flex-1" enterkeyhint="done" :placeholder="L('I still walk every morning')" @keyup.enter="save">
       <button class="btn btn-ink" :disabled="!note.trim()" @click="save">
         {{ L('Save') }}
       </button>

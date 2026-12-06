@@ -178,9 +178,9 @@ function tear() {
 }
 
 .nudge {
-  width: 36px;
-  height: 36px;
-  font-size: 26px;
+  width: 44px;
+  height: 44px;
+  font-size: 1.625rem;
   line-height: 1;
 }
 

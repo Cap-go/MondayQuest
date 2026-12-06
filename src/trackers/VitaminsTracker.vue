@@ -79,7 +79,7 @@ const slices = [
           </p>
           <label v-for="i in 2" :key="i" class="flex items-baseline gap-1">
             <span class="text-xs">{{ i }}.</span>
-            <input class="ink-input text-sm" :value="data.fruits[i - 1]" :disabled="!editable" :placeholder="L(FRUITS[i * 3]!)" @focus="focus = { kind: 'fruits', i: i - 1 }" @change="set('fruits', i - 1, ($event.target as HTMLInputElement).value)">
+            <input class="ink-input" :value="data.fruits[i - 1]" :disabled="!editable" :placeholder="L(FRUITS[i * 3]!)" @focus="focus = { kind: 'fruits', i: i - 1 }" @change="set('fruits', i - 1, ($event.target as HTMLInputElement).value)">
           </label>
         </div>
         <div>
@@ -88,7 +88,7 @@ const slices = [
           </p>
           <label v-for="i in 2" :key="i" class="flex items-baseline gap-1">
             <span class="text-xs">{{ i }}.</span>
-            <input class="ink-input text-sm" :value="data.veggies[i - 1]" :disabled="!editable" :placeholder="L(VEGGIES[i * 4]!)" @focus="focus = { kind: 'veggies', i: i - 1 }" @change="set('veggies', i - 1, ($event.target as HTMLInputElement).value)">
+            <input class="ink-input" :value="data.veggies[i - 1]" :disabled="!editable" :placeholder="L(VEGGIES[i * 4]!)" @focus="focus = { kind: 'veggies', i: i - 1 }" @change="set('veggies', i - 1, ($event.target as HTMLInputElement).value)">
           </label>
         </div>
       </div>

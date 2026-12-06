@@ -8,6 +8,7 @@ import { initTransitions, setDirection } from '@capgo/capacitor-transitions/vue'
 import { createPinia } from 'pinia'
 import { createApp, watch } from 'vue'
 import App from './App.vue'
+import { cancelConfirm } from './composables/useConfirm'
 import { i18n } from './i18n'
 import { applyLanguage } from './i18n/content'
 import { router } from './router'
@@ -28,7 +29,8 @@ import './styles/main.css'
 // Capgo live updates: confirm the bundle boots before anything else can fail.
 notifyReady()
 
-initTransitions({ platform: 'auto', duration: 420 })
+// 380ms: page pushes stay under the 400ms a user should ever wait on motion.
+initTransitions({ platform: 'auto', duration: 380 })
 
 async function boot() {
   const app = createApp(App)
@@ -105,6 +107,9 @@ async function boot() {
   })
 
   CapApp.addListener('backButton', ({ canGoBack }) => {
+    // Android Back closes an open confirmation first, like a native dialog.
+    if (cancelConfirm())
+      return
     if (canGoBack) {
       setDirection('back')
       router.back()

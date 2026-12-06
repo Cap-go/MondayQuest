@@ -83,7 +83,7 @@ async function seal() {
           {{ para }}
         </p>
         <textarea
-          v-if="editable && !done" v-model="draft" rows="5" class="ink-input w-full resize-none mt-2 text-sm"
+          v-if="editable && !done" v-model="draft" rows="5" class="ink-input w-full resize-none mt-2"
           :placeholder="lastDay ? L('Last paragraph: what do you want to tell yourself in a year?') : L('Today\'s paragraph: who you are, what changed, what you hope…')"
           @change="save"
         />

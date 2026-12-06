@@ -7,6 +7,8 @@ const config: CapacitorConfig = {
   backgroundColor: '#f6f4ef',
   ios: {
     contentInset: 'never',
+    // Long-press on a link opens the app's screen, not a Safari preview.
+    allowsLinkPreview: false,
     backgroundColor: '#f6f4ef',
   },
   android: {
