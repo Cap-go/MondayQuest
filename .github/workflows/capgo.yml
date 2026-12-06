@@ -35,16 +35,23 @@ name: Capgo Release
 # from GitHub secrets, as before. Release builds require PLAY_CONFIG_JSON (Play production upload) and
 # APPLE_KEY_ID/APPLE_ISSUER_ID/APPLE_KEY_CONTENT (App Store Connect upload): the baseline and tag move raise
 # the live update floor, so the new binary must reach users through both stores. detect-release checks the
-# store credentials of every selected platform before either build starts, so one store can never receive a
-# release whose other platform cannot ship. Debug builds skip the store upload (and do not need a version bump).
+# store credentials of both platforms before either build starts, so one store can never receive a release
+# whose other platform cannot ship. Debug builds skip the store upload (and do not need a version bump).
 #
 # Release iOS builds are also submitted to App Store review and released automatically after approval.
 #
 # Every `build request` passes --output-upload --output-retention 7d: the finished build is kept
 # on Capgo for 7 days and can be installed in the Capgo cloud simulator.
 #
-# A commit message containing `[android only]` skips the iOS build. That native release then has a single
-# platform, so it neither uploads the baseline nor moves the release tag (the next push retries native).
+# Platforms: a release-mode native build always builds both platforms (detect-release refuses
+# native_platform=android|ios with build_mode=release). A single-platform build is a test build only:
+# manual dispatch with build_mode=debug, never submitted to a store, never followed by a baseline or a tag move.
+#
+# Version reservation: before either platform of a release-mode native build starts, reserve-native-version
+# pushes the tag `capgo-native-version-<version>` onto the release commit (it is never moved or deleted by the
+# workflow). A store can therefore only ever receive a given native version from one commit: a retry from the
+# same commit reuses its reservation, and any other commit asking for a reserved version fails until
+# package.json is bumped, even when the earlier release failed after one store accepted its binary.
 
 on:
   push:
@@ -124,6 +131,26 @@ jobs:
         with:
           bun-version: latest
       - run: bun install --frozen-lockfile
+      - name: Check the iOS project carries the current native/ sources
+        # Release detection counts native/ (widget + entitlements) as native sources, but Xcode builds the
+        # copies under ios/App/ that `bun run native:setup` (scripts/native-setup.sh) writes. That script needs
+        # macOS (PlistBuddy, BSD sed) and `cap sync ios` does not copy these files, so CI cannot regenerate
+        # them: fail (also on pull requests) when a committed copy differs from its native/ source, instead of
+        # letting a native release ship the old widget and move the release tag past the change.
+        run: |
+          STALE=()
+          check_copy() { cmp -s "$1" "$2" || STALE+=("$2 (source: $1)"); }
+          check_copy native/ios/App/App.entitlements ios/App/App/App.entitlements
+          for SRC in native/ios/MondayQuestWidget/*; do
+            check_copy "$SRC" "ios/App/MondayQuestWidget/${SRC##*/}"
+          done
+          if (( ${#STALE[@]} > 0 )); then
+            echo "::error::The iOS project is out of sync with native/ (missing or different):" >&2
+            printf '  %s\n' "${STALE[@]}" >&2
+            echo "Run 'bun run native:setup' on a Mac and commit the updated ios/ files." >&2
+            exit 1
+          fi
+          echo "ios/ copies match native/"
       - run: bun run lint
       - run: bun run test
       - run: bun run build
@@ -199,10 +226,6 @@ jobs:
                 echo "  builds and ships both platforms and creates the tag."
                 echo "Until the tag exists every automatic run fails here."
               } >&2
-              exit 1
-            fi
-            if [[ "$NATIVE_PLATFORM" != "both" ]]; then
-              echo "::error::Bootstrap native release (no '$RELEASE_TAG' tag yet) must build both platforms: the baseline and the tag only follow a release of both. Re-run with native_platform=both." >&2
               exit 1
             fi
             # The tag is created on this run's commit and every later native release must descend from it, so
@@ -306,6 +329,14 @@ jobs:
             exit 1
           fi
 
+          #    A release-mode native build always builds both platforms: a store only receives a native version
+          #    that the other store receives from the same commit, and only a release of both can publish the
+          #    baseline and move the tag. A single-platform build is a test build (build_mode=debug).
+          if [[ "$RELEASE_TYPE" == "native" && "$CAPGO_BUILD_MODE" == "release" && "$NATIVE_PLATFORM" != "both" ]]; then
+            echo "::error::Release native builds must build both platforms (native_platform=both), not only '$NATIVE_PLATFORM': a single store must never receive a native version on its own. Re-run with native_platform=both, or with build_mode=debug for a single-platform test build (not submitted to a store)." >&2
+            exit 1
+          fi
+
           # 4. A native release (also a forced one) must ship a new version on both platforms:
           #    package.json version strictly greater than the tag's native version. A live update must not
           #    go below it either (its bundle would sort under the installed native version and be blocked).
@@ -381,29 +412,25 @@ jobs:
       - name: Check store credentials before any release build
         # Both build jobs depend on this job, so a missing store credential stops the release before either
         # platform builds or submits: otherwise one store could receive the release while the other platform
-        # fails, and the baseline (skipped) could not follow. Only the selected platforms are checked; debug
-        # builds never reach the stores and are exempt.
+        # fails, and the baseline (skipped) could not follow. A release-mode native build always builds both
+        # platforms (checked above), so both stores' credentials are required; debug builds never reach the
+        # stores and are exempt.
         if: steps.release-type.outputs.release_type == 'native' && env.CAPGO_BUILD_MODE == 'release'
         env:
-          BUILD_ANDROID: ${{ (github.event.inputs.native_platform || 'both') != 'ios' }}
-          BUILD_IOS: ${{ (github.event.inputs.native_platform || 'both') != 'android' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[android only]')) }}
           PLAY_CONFIG_JSON: ${{ secrets.PLAY_CONFIG_JSON }}
           APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
           APPLE_ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID }}
           APPLE_KEY_CONTENT: ${{ secrets.APPLE_KEY_CONTENT }}
         run: |
           MISSING=()
-          if [[ "$BUILD_ANDROID" == "true" && -z "${PLAY_CONFIG_JSON:-}" ]]; then MISSING+=(PLAY_CONFIG_JSON); fi
-          if [[ "$BUILD_IOS" == "true" ]]; then
-            for NAME in APPLE_KEY_ID APPLE_ISSUER_ID APPLE_KEY_CONTENT; do
-              if [[ -z "${!NAME:-}" ]]; then MISSING+=("$NAME"); fi
-            done
-          fi
+          for NAME in PLAY_CONFIG_JSON APPLE_KEY_ID APPLE_ISSUER_ID APPLE_KEY_CONTENT; do
+            if [[ -z "${!NAME:-}" ]]; then MISSING+=("$NAME"); fi
+          done
           if (( ${#MISSING[@]} > 0 )); then
-            echo "::error::Release builds need the store credentials of every selected platform; missing secret(s): ${MISSING[*]}. Nothing was built. Add them, or use build_mode=debug for a build that is not shipped." >&2
+            echo "::error::Release builds need the store credentials of both platforms; missing secret(s): ${MISSING[*]}. Nothing was built. Add them, or use build_mode=debug for a build that is not shipped." >&2
             exit 1
           fi
-          echo "Store credentials present (android: $BUILD_ANDROID, ios: $BUILD_IOS)"
+          echo "Store credentials present for Google Play and App Store Connect"
 
   upload-ota:
     name: Live update (Capgo OTA)
@@ -520,10 +547,63 @@ jobs:
             --min-update-version "$RELEASED_VERSION" \
             -a "$CAPGO_TOKEN"
 
+  # Reserve the native version for this commit before either platform builds or reaches a store. The
+  # release tag and the channel's baseline only move after both platforms and the baseline succeed, so they
+  # cannot see a version that one store already received from a failed or partial release: without this,
+  # another commit could later ship the same version (Play only needs a new versionCode), and a baseline
+  # with that floor would reach the earlier binaries too. The reservation tag `capgo-native-version-<version>`
+  # points at the commit allowed to ship that version; the workflow never moves or deletes it, so a failed
+  # release keeps it. A retry from the same commit passes; any other commit must bump package.json. Delete
+  # a reservation by hand only if you are sure no store received that version (no run of it is in progress).
+  # Debug builds never reach a store and reserve nothing. The build jobs need this job, so it runs (as a
+  # no-op for debug builds) for every native release.
+  reserve-native-version:
+    name: Reserve the native version
+    runs-on: ubuntu-latest
+    needs: [verify, detect-release]
+    if: needs.detect-release.outputs.release_type == 'native'
+    permissions:
+      # Push the reservation tag.
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        if: env.CAPGO_BUILD_MODE == 'release'
+      - name: Reserve this native version for this commit
+        if: env.CAPGO_BUILD_MODE == 'release'
+        env:
+          APP_VERSION: ${{ needs.detect-release.outputs.app_version }}
+        run: |
+          if [[ ! "$APP_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Unexpected native version '$APP_VERSION' from detection" >&2
+            exit 1
+          fi
+          RESERVE_TAG="capgo-native-version-${APP_VERSION}"
+          RC=0
+          git ls-remote --exit-code origin "refs/tags/${RESERVE_TAG}" >/dev/null || RC=$?
+          if [[ "$RC" -eq 2 ]]; then
+            # Not reserved yet: create it. The empty lease means "must not exist on origin", so if another
+            # run reserved it in between, the push is rejected and the check below reads the winner.
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              tag -f -a "$RESERVE_TAG" -m "native-version=${APP_VERSION} reserved for ${GITHUB_SHA} by run ${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}" "$GITHUB_SHA"
+            NEW_REF="$(git rev-parse "refs/tags/${RESERVE_TAG}")"
+            git push --force-with-lease="refs/tags/${RESERVE_TAG}:" origin "${NEW_REF}:refs/tags/${RESERVE_TAG}" ||
+              echo "::warning::Could not create ${RESERVE_TAG}; checking who holds it."
+          elif [[ "$RC" -ne 0 ]]; then
+            echo "::error::Could not read ${RESERVE_TAG} from origin (exit ${RC}); not building." >&2
+            exit 1
+          fi
+          git fetch --force --quiet --no-tags origin "+refs/tags/${RESERVE_TAG}:refs/tags/${RESERVE_TAG}"
+          RESERVED_SHA="$(git rev-parse "refs/tags/${RESERVE_TAG}^{commit}")"
+          if [[ "$RESERVED_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::Native version ${APP_VERSION} is reserved for commit ${RESERVED_SHA::7} (tag ${RESERVE_TAG}), not ${GITHUB_SHA::7}: a store may already hold ${APP_VERSION} built from that commit. Bump \"version\" in package.json (e.g. npm version patch --no-git-tag-version), commit and push. Nothing was built." >&2
+            exit 1
+          fi
+          echo "Native version ${APP_VERSION} reserved for ${GITHUB_SHA::7} (${RESERVE_TAG})"
+
   build-android:
     name: Capgo Cloud Build — Android
     runs-on: ubuntu-latest
-    needs: [verify, detect-release]
+    needs: [verify, detect-release, reserve-native-version]
     if: >
       github.event_name != 'pull_request' &&
       needs.detect-release.outputs.release_type == 'native' &&
@@ -675,12 +755,11 @@ jobs:
   build-ios:
     name: Capgo Cloud Build — iOS
     runs-on: ubuntu-latest
-    needs: [verify, detect-release]
+    needs: [verify, detect-release, reserve-native-version]
     if: >
       github.event_name != 'pull_request' &&
       needs.detect-release.outputs.release_type == 'native' &&
-      (github.event.inputs.native_platform || 'both') != 'android' &&
-      (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[android only]'))
+      (github.event.inputs.native_platform || 'both') != 'android'
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -845,8 +924,8 @@ jobs:
   # tag moves to this commit.
   #
   # Runs only when both platforms were built and succeeded: the channel serves iOS and Android, so
-  # advancing it (or the tag) after a single-platform build ([android only], or a manual single-platform
-  # run) would hand the other platform's old binary a bundle it may not support.
+  # advancing it (or the tag) after only one platform shipped would hand the other platform's old binary a
+  # bundle it may not support. (A single-platform build is only allowed in debug mode, see detect-release.)
   # Debug builds never reach users, so they never publish a baseline or move the release tag (and do not
   # need a version bump). Release builds always submit to both stores (Android fails without
   # PLAY_CONFIG_JSON, iOS without the App Store Connect API key), so the new floor never strands users
