@@ -10,7 +10,7 @@ name: Capgo Release
 # tag whose message is `native-version=<version of those binaries>`. Only upload-native-baseline moves it, so
 # a failed release never "forgets" native changes: they stay in the tag..HEAD diff until a release succeeds.
 # If the tag does not exist, automatic runs fail; a manual release_target=native release (release mode, both
-# platforms) bootstraps it (see detect-release). Correct the tag by hand
+# platforms, dispatched from the default branch) bootstraps it (see detect-release). Correct the tag by hand
 # only while no Capgo Release run is queued or running (the release concurrency group serializes every
 # workflow tag move and upload; a hand edit is outside it).
 #
@@ -24,7 +24,7 @@ name: Capgo Release
 # Versions: the native version is the root package.json `version` (plain MAJOR.MINOR.PATCH), synced into
 # both binaries (--sync-ios-version --sync-android-version, --skip-marketing-version-bump). A release-mode
 # native release requires it strictly greater than the tag's native version, so every native release ships one new version
-# on both platforms. OTA bundles are <version>+build.<run>, native baselines <version>+native.<run>.<attempt>
+# on both platforms. OTA bundles are <version>+build.<run>.<attempt>, native baselines <version>+native.<run>.<attempt>
 # (same semver precedence as the native version, so "Updates Under Native: No" does not block them).
 #
 # Channel strategy: min_update_version floors are only enforced when the channel blocks updates with the
@@ -166,6 +166,7 @@ jobs:
         env:
           CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
           RELEASE_TARGET: ${{ github.event.inputs.release_target || 'auto' }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           NATIVE_PLATFORM: ${{ github.event.inputs.native_platform || 'both' }}
         run: |
           : "${CAPGO_TOKEN:?Missing CAPGO_TOKEN secret}"
@@ -193,8 +194,8 @@ jobs:
                 echo "- If you know the exact commit the store binaries were built from, tag that commit with their native version:"
                 echo "    git tag -a $RELEASE_TAG -m 'native-version=<version of the shipped binaries>' <sha-of-that-exact-commit>"
                 echo "    git push origin refs/tags/$RELEASE_TAG"
-                echo "- Otherwise set package.json \"version\" above the version in the stores, commit and push, then run this"
-                echo "  workflow manually with release_target=native (build_mode=release, native_platform=both): that run"
+                echo "- Otherwise set package.json \"version\" above the version in the stores, merge it into ${DEFAULT_BRANCH:-the default branch}, then run this"
+                echo "  workflow manually from ${DEFAULT_BRANCH:-the default branch} with release_target=native (build_mode=release, native_platform=both): that run"
                 echo "  builds and ships both platforms and creates the tag."
                 echo "Until the tag exists every automatic run fails here."
               } >&2
@@ -202,6 +203,13 @@ jobs:
             fi
             if [[ "$NATIVE_PLATFORM" != "both" ]]; then
               echo "::error::Bootstrap native release (no '$RELEASE_TAG' tag yet) must build both platforms: the baseline and the tag only follow a release of both. Re-run with native_platform=both." >&2
+              exit 1
+            fi
+            # The tag is created on this run's commit and every later native release must descend from it, so
+            # bootstrap from the default branch only: a feature-branch commit is not an ancestor of the default
+            # branch after a squash merge, and the next native release would then fail the ancestry check.
+            if [[ -z "$DEFAULT_BRANCH" || "$GITHUB_REF" != "refs/heads/${DEFAULT_BRANCH}" ]]; then
+              echo "::error::Bootstrap native release (no '$RELEASE_TAG' tag yet) must be dispatched from the default branch (${DEFAULT_BRANCH:-unknown}), not ${GITHUB_REF}: merge the release commit there first, then run this workflow from it." >&2
               exit 1
             fi
             # The checkout fetched every tag; confirm on origin too (fail closed if it cannot be read).
@@ -414,26 +422,38 @@ jobs:
           fi
       - name: Stop if a newer run already shipped to the channel
         # OTA releases never move the release tag, so a retried older run could replace a newer live
-        # update. Bundle names carry this workflow's run number (+build.N / +native.N.A): refuse to
+        # update. Bundle names carry this workflow's run number (+build.N.A / +native.N.A): refuse to
         # publish when the channel already holds a bundle from a later run.
         env:
           CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
           RELEASED_VERSION: ${{ needs.detect-release.outputs.released_version }}
         run: |
           : "${CAPGO_TOKEN:?Missing CAPGO_TOKEN secret}"
-          # Fail closed: if the channel's bundle cannot be read, this run cannot prove it is the newest.
-          # (A channel with no bundle yet needs its first bundle uploaded by hand.)
-          if ! OUT="$(bunx @capgo/cli@latest channel currentBundle "$CAPGO_CHANNEL" "$APP_ID" --quiet -a "$CAPGO_TOKEN")"; then
-            echo "::error::Could not read the current bundle of channel ${CAPGO_CHANNEL}; not publishing. Re-run once Capgo is reachable." >&2
-            exit 1
-          fi
-          CURRENT="$(printf '%s\n' "$OUT" | tr -d '\r' | sed -E 's/^[^0-9]*//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | tail -n 1 || true)"
-          if [[ -z "$CURRENT" ]]; then
-            echo "::error::Channel ${CAPGO_CHANNEL} reported no bundle version (output: ${OUT}); not publishing." >&2
-            exit 1
+          # Same newer-run rule in every job that publishes or submits (bundle names carry the run number).
+          # Fail closed: if the channel's bundle cannot be read, this run cannot prove it is the newest. The
+          # only exception is the CLI's own "does not have a bundle linked" answer for an existing channel
+          # (a new channel, e.g. before the bootstrap release): nothing published there can be replaced, so
+          # this run seeds it (with the workflow's floor). Any other failure (Capgo unreachable, missing
+          # channel, no access) stops here.
+          CURRENT=
+          RC=0
+          OUT="$(bunx @capgo/cli@latest channel currentBundle "$CAPGO_CHANNEL" "$APP_ID" --quiet -a "$CAPGO_TOKEN" 2>"$RUNNER_TEMP/current-bundle.err")" || RC=$?
+          ERR="$(cat "$RUNNER_TEMP/current-bundle.err" 2>/dev/null || true)"
+          if [[ "$RC" -ne 0 ]]; then
+            if ! grep -qF 'does not have a bundle linked' <<< "${OUT}"$'\n'"${ERR}"; then
+              echo "::error::Could not read the current bundle of channel ${CAPGO_CHANNEL} (exit ${RC}: ${OUT} ${ERR}); not publishing. Re-run once Capgo is reachable (the channel must exist)." >&2
+              exit 1
+            fi
+            echo "::notice::Channel ${CAPGO_CHANNEL} has no bundle linked yet: no newer run to protect; this run publishes its first bundle."
+          else
+            CURRENT="$(printf '%s\n' "$OUT" | tr -d '\r' | sed -E 's/^[^0-9]*//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | tail -n 1 || true)"
+            if [[ -z "$CURRENT" ]]; then
+              echo "::error::Channel ${CAPGO_CHANNEL} reported no bundle version (output: ${OUT}); not publishing." >&2
+              exit 1
+            fi
           fi
           CURRENT_RUN="$(sed -nE 's/.*\+(build|native)\.([0-9]+).*/\2/p' <<< "$CURRENT")"
-          echo "Channel ${CAPGO_CHANNEL} bundle: ${CURRENT} (run ${CURRENT_RUN:-n/a}); this run: ${GITHUB_RUN_NUMBER}"
+          echo "Channel ${CAPGO_CHANNEL} bundle: ${CURRENT:-none} (run ${CURRENT_RUN:-n/a}); this run: ${GITHUB_RUN_NUMBER}"
           if [[ -n "$CURRENT_RUN" && "$CURRENT_RUN" -gt "$GITHUB_RUN_NUMBER" ]]; then
             echo "::error::${CAPGO_CHANNEL} already has ${CURRENT} from run ${CURRENT_RUN}, newer than this run (${GITHUB_RUN_NUMBER}). Not replacing it with an older build." >&2
             exit 1
@@ -465,6 +485,10 @@ jobs:
           # it must not depend on the channel's current bundle carrying a floor (bundles uploaded by hand may
           # carry none). --fail-on-incompatible still refuses any bundle whose native plugins
           # differ from the channel's.
+          # The bundle name is unique per run attempt and there is no --version-exists-ok: a retry never
+          # skips the upload because an earlier attempt stored the bundle without linking it to the channel.
+          # --ignore-checksum-check: web content equal to the channel's bundle (a retry after a linked upload,
+          # or a push that changed no web file) must still publish this run's floor instead of failing.
           # Re-read the tag right before publishing: RELEASED_VERSION is detection's floor, and must still be
           # the tag's (a tag move or re-annotation since the first check would make it stale).
           git fetch --force --quiet origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
@@ -475,12 +499,12 @@ jobs:
           bunx @capgo/cli@latest bundle upload "$APP_ID" \
             --path dist \
             --channel "$CAPGO_CHANNEL" \
-            --bundle "${APP_VERSION}+build.${GITHUB_RUN_NUMBER}" \
+            --bundle "${APP_VERSION}+build.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}" \
             --comment "GitHub ${GITHUB_SHA::7}" \
             --delta \
             --fail-on-incompatible \
+            --ignore-checksum-check \
             --min-update-version "$RELEASED_VERSION" \
-            --version-exists-ok \
             -a "$CAPGO_TOKEN"
 
   build-android:
@@ -535,18 +559,31 @@ jobs:
               exit 1
             fi
           fi
-          # Same newer-run rule as the upload jobs (bundle names carry the run number): fail closed.
-          if ! OUT="$(bunx @capgo/cli@latest channel currentBundle "$CAPGO_CHANNEL" "$APP_ID" --quiet -a "$CAPGO_TOKEN")"; then
-            echo "::error::Could not read the current bundle of channel ${CAPGO_CHANNEL}; not building. Re-run once Capgo is reachable." >&2
-            exit 1
-          fi
-          CURRENT="$(printf '%s\n' "$OUT" | tr -d '\r' | sed -E 's/^[^0-9]*//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | tail -n 1 || true)"
-          if [[ -z "$CURRENT" ]]; then
-            echo "::error::Channel ${CAPGO_CHANNEL} reported no bundle version (output: ${OUT}); not building (the baseline could not follow)." >&2
-            exit 1
+          # Same newer-run rule in every job that publishes or submits (bundle names carry the run number).
+          # Fail closed: if the channel's bundle cannot be read, this run cannot prove it is the newest. The
+          # only exception is the CLI's own "does not have a bundle linked" answer for an existing channel
+          # (a new channel, e.g. before the bootstrap release): nothing published there can be replaced, so
+          # this run seeds it (with the workflow's floor). Any other failure (Capgo unreachable, missing
+          # channel, no access) stops here.
+          CURRENT=
+          RC=0
+          OUT="$(bunx @capgo/cli@latest channel currentBundle "$CAPGO_CHANNEL" "$APP_ID" --quiet -a "$CAPGO_TOKEN" 2>"$RUNNER_TEMP/current-bundle.err")" || RC=$?
+          ERR="$(cat "$RUNNER_TEMP/current-bundle.err" 2>/dev/null || true)"
+          if [[ "$RC" -ne 0 ]]; then
+            if ! grep -qF 'does not have a bundle linked' <<< "${OUT}"$'\n'"${ERR}"; then
+              echo "::error::Could not read the current bundle of channel ${CAPGO_CHANNEL} (exit ${RC}: ${OUT} ${ERR}); not building. Re-run once Capgo is reachable (the channel must exist)." >&2
+              exit 1
+            fi
+            echo "::notice::Channel ${CAPGO_CHANNEL} has no bundle linked yet: no newer run to protect; this run publishes its first bundle."
+          else
+            CURRENT="$(printf '%s\n' "$OUT" | tr -d '\r' | sed -E 's/^[^0-9]*//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | tail -n 1 || true)"
+            if [[ -z "$CURRENT" ]]; then
+              echo "::error::Channel ${CAPGO_CHANNEL} reported no bundle version (output: ${OUT}); not building (the baseline could not follow)." >&2
+              exit 1
+            fi
           fi
           CURRENT_RUN="$(sed -nE 's/.*\+(build|native)\.([0-9]+).*/\2/p' <<< "$CURRENT")"
-          echo "Channel ${CAPGO_CHANNEL} bundle: ${CURRENT} (run ${CURRENT_RUN:-n/a}); this run: ${GITHUB_RUN_NUMBER}"
+          echo "Channel ${CAPGO_CHANNEL} bundle: ${CURRENT:-none} (run ${CURRENT_RUN:-n/a}); this run: ${GITHUB_RUN_NUMBER}"
           if [[ -n "$CURRENT_RUN" && "$CURRENT_RUN" -gt "$GITHUB_RUN_NUMBER" ]]; then
             echo "::error::${CAPGO_CHANNEL} already has ${CURRENT} from run ${CURRENT_RUN}, newer than this run (${GITHUB_RUN_NUMBER}). Not submitting older binaries to the stores; start a new release run instead." >&2
             exit 1
@@ -665,18 +702,31 @@ jobs:
               exit 1
             fi
           fi
-          # Same newer-run rule as the upload jobs (bundle names carry the run number): fail closed.
-          if ! OUT="$(bunx @capgo/cli@latest channel currentBundle "$CAPGO_CHANNEL" "$APP_ID" --quiet -a "$CAPGO_TOKEN")"; then
-            echo "::error::Could not read the current bundle of channel ${CAPGO_CHANNEL}; not building. Re-run once Capgo is reachable." >&2
-            exit 1
-          fi
-          CURRENT="$(printf '%s\n' "$OUT" | tr -d '\r' | sed -E 's/^[^0-9]*//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | tail -n 1 || true)"
-          if [[ -z "$CURRENT" ]]; then
-            echo "::error::Channel ${CAPGO_CHANNEL} reported no bundle version (output: ${OUT}); not building (the baseline could not follow)." >&2
-            exit 1
+          # Same newer-run rule in every job that publishes or submits (bundle names carry the run number).
+          # Fail closed: if the channel's bundle cannot be read, this run cannot prove it is the newest. The
+          # only exception is the CLI's own "does not have a bundle linked" answer for an existing channel
+          # (a new channel, e.g. before the bootstrap release): nothing published there can be replaced, so
+          # this run seeds it (with the workflow's floor). Any other failure (Capgo unreachable, missing
+          # channel, no access) stops here.
+          CURRENT=
+          RC=0
+          OUT="$(bunx @capgo/cli@latest channel currentBundle "$CAPGO_CHANNEL" "$APP_ID" --quiet -a "$CAPGO_TOKEN" 2>"$RUNNER_TEMP/current-bundle.err")" || RC=$?
+          ERR="$(cat "$RUNNER_TEMP/current-bundle.err" 2>/dev/null || true)"
+          if [[ "$RC" -ne 0 ]]; then
+            if ! grep -qF 'does not have a bundle linked' <<< "${OUT}"$'\n'"${ERR}"; then
+              echo "::error::Could not read the current bundle of channel ${CAPGO_CHANNEL} (exit ${RC}: ${OUT} ${ERR}); not building. Re-run once Capgo is reachable (the channel must exist)." >&2
+              exit 1
+            fi
+            echo "::notice::Channel ${CAPGO_CHANNEL} has no bundle linked yet: no newer run to protect; this run publishes its first bundle."
+          else
+            CURRENT="$(printf '%s\n' "$OUT" | tr -d '\r' | sed -E 's/^[^0-9]*//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | tail -n 1 || true)"
+            if [[ -z "$CURRENT" ]]; then
+              echo "::error::Channel ${CAPGO_CHANNEL} reported no bundle version (output: ${OUT}); not building (the baseline could not follow)." >&2
+              exit 1
+            fi
           fi
           CURRENT_RUN="$(sed -nE 's/.*\+(build|native)\.([0-9]+).*/\2/p' <<< "$CURRENT")"
-          echo "Channel ${CAPGO_CHANNEL} bundle: ${CURRENT} (run ${CURRENT_RUN:-n/a}); this run: ${GITHUB_RUN_NUMBER}"
+          echo "Channel ${CAPGO_CHANNEL} bundle: ${CURRENT:-none} (run ${CURRENT_RUN:-n/a}); this run: ${GITHUB_RUN_NUMBER}"
           if [[ -n "$CURRENT_RUN" && "$CURRENT_RUN" -gt "$GITHUB_RUN_NUMBER" ]]; then
             echo "::error::${CAPGO_CHANNEL} already has ${CURRENT} from run ${CURRENT_RUN}, newer than this run (${GITHUB_RUN_NUMBER}). Not submitting older binaries to the stores; start a new release run instead." >&2
             exit 1
@@ -837,26 +887,38 @@ jobs:
       - name: Stop if a newer run already shipped to the channel
         # A retried older run could replace a newer live update (OTA releases never move the release
         # tag; a re-run of a completed native release keeps passing the tag check). Bundle names carry
-        # this workflow's run number (+build.N / +native.N.A): refuse to publish when the channel already
+        # this workflow's run number (+build.N.A / +native.N.A): refuse to publish when the channel already
         # holds a bundle from a later run.
         env:
           CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
           APP_VERSION: ${{ needs.detect-release.outputs.app_version }}
         run: |
           : "${CAPGO_TOKEN:?Missing CAPGO_TOKEN secret}"
-          # Fail closed: if the channel's bundle cannot be read, this run cannot prove it is the newest.
-          # (A channel with no bundle yet needs its first bundle uploaded by hand.)
-          if ! OUT="$(bunx @capgo/cli@latest channel currentBundle "$CAPGO_CHANNEL" "$APP_ID" --quiet -a "$CAPGO_TOKEN")"; then
-            echo "::error::Could not read the current bundle of channel ${CAPGO_CHANNEL}; not publishing. Re-run once Capgo is reachable." >&2
-            exit 1
-          fi
-          CURRENT="$(printf '%s\n' "$OUT" | tr -d '\r' | sed -E 's/^[^0-9]*//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | tail -n 1 || true)"
-          if [[ -z "$CURRENT" ]]; then
-            echo "::error::Channel ${CAPGO_CHANNEL} reported no bundle version (output: ${OUT}); not publishing." >&2
-            exit 1
+          # Same newer-run rule in every job that publishes or submits (bundle names carry the run number).
+          # Fail closed: if the channel's bundle cannot be read, this run cannot prove it is the newest. The
+          # only exception is the CLI's own "does not have a bundle linked" answer for an existing channel
+          # (a new channel, e.g. before the bootstrap release): nothing published there can be replaced, so
+          # this run seeds it (with the workflow's floor). Any other failure (Capgo unreachable, missing
+          # channel, no access) stops here.
+          CURRENT=
+          RC=0
+          OUT="$(bunx @capgo/cli@latest channel currentBundle "$CAPGO_CHANNEL" "$APP_ID" --quiet -a "$CAPGO_TOKEN" 2>"$RUNNER_TEMP/current-bundle.err")" || RC=$?
+          ERR="$(cat "$RUNNER_TEMP/current-bundle.err" 2>/dev/null || true)"
+          if [[ "$RC" -ne 0 ]]; then
+            if ! grep -qF 'does not have a bundle linked' <<< "${OUT}"$'\n'"${ERR}"; then
+              echo "::error::Could not read the current bundle of channel ${CAPGO_CHANNEL} (exit ${RC}: ${OUT} ${ERR}); not publishing. Re-run once Capgo is reachable (the channel must exist)." >&2
+              exit 1
+            fi
+            echo "::notice::Channel ${CAPGO_CHANNEL} has no bundle linked yet: no newer run to protect; this run publishes its first bundle."
+          else
+            CURRENT="$(printf '%s\n' "$OUT" | tr -d '\r' | sed -E 's/^[^0-9]*//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | tail -n 1 || true)"
+            if [[ -z "$CURRENT" ]]; then
+              echo "::error::Channel ${CAPGO_CHANNEL} reported no bundle version (output: ${OUT}); not publishing." >&2
+              exit 1
+            fi
           fi
           CURRENT_RUN="$(sed -nE 's/.*\+(build|native)\.([0-9]+).*/\2/p' <<< "$CURRENT")"
-          echo "Channel ${CAPGO_CHANNEL} bundle: ${CURRENT} (run ${CURRENT_RUN:-n/a}); this run: ${GITHUB_RUN_NUMBER}"
+          echo "Channel ${CAPGO_CHANNEL} bundle: ${CURRENT:-none} (run ${CURRENT_RUN:-n/a}); this run: ${GITHUB_RUN_NUMBER}"
           if [[ -n "$CURRENT_RUN" && "$CURRENT_RUN" -gt "$GITHUB_RUN_NUMBER" ]]; then
             # This run's dist is older than the channel's web content, so its baseline would roll the channel
             # back. The tag was not moved, so the native changes are still pending: the next push (or a
@@ -898,7 +960,6 @@ jobs:
             --delta \
             --min-update-version "$APP_VERSION" \
             --ignore-checksum-check \
-            --version-exists-ok \
             -a "$CAPGO_TOKEN"
       - name: Move the release tag to this commit
         env:
