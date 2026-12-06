@@ -751,9 +751,6 @@ jobs:
             --keystore-key-alias "$KEYSTORE_KEY_ALIAS"
             --keystore-key-password "$KEYSTORE_KEY_PASSWORD"
             --keystore-store-password "$KEYSTORE_STORE_PASSWORD"
-            --android-track production
-            --android-release-status completed
-            --submit-to-store-review
             --output-upload
             --output-retention 7d
             -a "$CAPGO_TOKEN"
@@ -767,7 +764,12 @@ jobs:
               echo "::error::PLAY_CONFIG_JSON secret is required for release builds (Play upload). Use build_mode=debug for a build that is not shipped." >&2
               exit 1
             fi
-            ARGS+=(--play-config-json "$PLAY_CONFIG_JSON")
+            ARGS+=(
+              --play-config-json "$PLAY_CONFIG_JSON"
+              --android-track production
+              --android-release-status completed
+              --submit-to-store-review
+            )
           else
             # Debug builds never reach store users: keep them off Google Play even when the secret is set
             # (the CLI also reads PLAY_CONFIG_JSON from the environment, so remove it from this process).
@@ -936,6 +938,9 @@ jobs:
             # and stay a Capgo download only (like Android debug builds). The CLI also reads these variables
             # from the environment, so remove them from this process too.
             unset APPLE_KEY_ID APPLE_ISSUER_ID APPLE_KEY_CONTENT
+            # Without that key the CLI cannot read the build numbers in App Store Connect to bump them, so
+            # keep the project's build number (a debug build is never uploaded, so it needs no new one).
+            ARGS+=(--skip-build-number-bump)
           fi
           bunx @capgo/cli@latest "${ARGS[@]}"
 
