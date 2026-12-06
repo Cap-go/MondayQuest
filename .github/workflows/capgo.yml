@@ -24,7 +24,7 @@ name: Capgo Release
 # Versions: the native version is the root package.json `version` (plain MAJOR.MINOR.PATCH), synced into
 # both binaries (--sync-ios-version --sync-android-version, --skip-marketing-version-bump). A release-mode
 # native release requires it strictly greater than the tag's native version, so every native release ships one new version
-# on both platforms. OTA bundles are <version>+build.<run>.<attempt>, native baselines <version>+native.<run>.<attempt>
+# on both platforms. OTA bundles are <version>+build.<run>.<attempt>, native baselines <version>+native.<run>.<attempt>.<sha7>
 # (same semver precedence as the native version, so "Updates Under Native: No" does not block them).
 #
 # Channel strategy: min_update_version floors are only enforced when the channel blocks updates with the
@@ -422,7 +422,7 @@ jobs:
           fi
       - name: Stop if a newer run already shipped to the channel
         # OTA releases never move the release tag, so a retried older run could replace a newer live
-        # update. Bundle names carry this workflow's run number (+build.N.A / +native.N.A): refuse to
+        # update. Bundle names carry this workflow's run number (+build.N.A / +native.N.A.S): refuse to
         # publish when the channel already holds a bundle from a later run.
         env:
           CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
@@ -430,27 +430,25 @@ jobs:
         run: |
           : "${CAPGO_TOKEN:?Missing CAPGO_TOKEN secret}"
           # Same newer-run rule in every job that publishes or submits (bundle names carry the run number).
-          # Fail closed: if the channel's bundle cannot be read, this run cannot prove it is the newest. The
-          # only exception is the CLI's own "does not have a bundle linked" answer for an existing channel
-          # (a new channel, e.g. before the bootstrap release): nothing published there can be replaced, so
-          # this run seeds it (with the workflow's floor). Any other failure (Capgo unreachable, missing
-          # channel, no access) stops here.
-          CURRENT=
+          # Fail closed: if the channel's bundle cannot be read, this run cannot prove it is the newest.
+          # A live update never seeds an empty channel: with no bundle linked, the CLI skips the native plugin
+          # comparison, so --fail-on-incompatible could not stop web code that needs plugins older binaries
+          # lack. Only a native release (both binaries built first) publishes a channel's first bundle.
           RC=0
           OUT="$(bunx @capgo/cli@latest channel currentBundle "$CAPGO_CHANNEL" "$APP_ID" --quiet -a "$CAPGO_TOKEN" 2>"$RUNNER_TEMP/current-bundle.err")" || RC=$?
           ERR="$(cat "$RUNNER_TEMP/current-bundle.err" 2>/dev/null || true)"
           if [[ "$RC" -ne 0 ]]; then
-            if ! grep -qF 'does not have a bundle linked' <<< "${OUT}"$'\n'"${ERR}"; then
-              echo "::error::Could not read the current bundle of channel ${CAPGO_CHANNEL} (exit ${RC}: ${OUT} ${ERR}); not publishing. Re-run once Capgo is reachable (the channel must exist)." >&2
+            if grep -qF 'does not have a bundle linked' <<< "${OUT}"$'\n'"${ERR}"; then
+              echo "::error::Channel ${CAPGO_CHANNEL} has no bundle linked yet, so this live update cannot be checked for native compatibility; not publishing. Seed the channel with a native release first (release_target=native, build_mode=release, native_platform=both)." >&2
               exit 1
             fi
-            echo "::notice::Channel ${CAPGO_CHANNEL} has no bundle linked yet: no newer run to protect; this run publishes its first bundle."
-          else
-            CURRENT="$(printf '%s\n' "$OUT" | tr -d '\r' | sed -E 's/^[^0-9]*//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | tail -n 1 || true)"
-            if [[ -z "$CURRENT" ]]; then
-              echo "::error::Channel ${CAPGO_CHANNEL} reported no bundle version (output: ${OUT}); not publishing." >&2
-              exit 1
-            fi
+            echo "::error::Could not read the current bundle of channel ${CAPGO_CHANNEL} (exit ${RC}: ${OUT} ${ERR}); not publishing. Re-run once Capgo is reachable (the channel must exist)." >&2
+            exit 1
+          fi
+          CURRENT="$(printf '%s\n' "$OUT" | tr -d '\r' | sed -E 's/^[^0-9]*//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | tail -n 1 || true)"
+          if [[ -z "$CURRENT" ]]; then
+            echo "::error::Channel ${CAPGO_CHANNEL} reported no bundle version (output: ${OUT}); not publishing." >&2
+            exit 1
           fi
           CURRENT_RUN="$(sed -nE 's/.*\+(build|native)\.([0-9]+).*/\2/p' <<< "$CURRENT")"
           echo "Channel ${CAPGO_CHANNEL} bundle: ${CURRENT:-none} (run ${CURRENT_RUN:-n/a}); this run: ${GITHUB_RUN_NUMBER}"
@@ -591,12 +589,22 @@ jobs:
           # A native baseline with a higher native version already on the channel (a newer native release
           # that uploaded its baseline but did not move the tag) makes upload-native-baseline refuse this
           # run after its store submission, whatever the run numbers: apply that same check before any
-          # cloud build. An equal version is a retry of an unfinished release and may complete.
+          # cloud build. An equal version is accepted only as a retry from the same commit (below).
           if [[ "$CURRENT" == *"+native."* ]]; then
             CURRENT_VERSION="${CURRENT%%+*}"
             if [[ "$(printf '%s\n%s\n' "$CURRENT_VERSION" "$APP_VERSION" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" != "$APP_VERSION" ]]; then
               echo "::error::${CAPGO_CHANNEL} holds native baseline ${CURRENT}, above this release's native version ${APP_VERSION}. Finish that release (re-run its failed job) instead of submitting lower binaries to the stores." >&2
               exit 1
+            fi
+            # An equal version is a retry of that unfinished release, so it must come from the same commit: the
+            # baseline name ends with its source commit (+native.<run>.<attempt>.<sha7>). Binaries built from
+            # another commit under the same version could not be told apart by the floor.
+            if [[ "$CURRENT_VERSION" == "$APP_VERSION" ]]; then
+              CURRENT_SHA="$(sed -nE 's/^[^+]*\+native\.[0-9]+\.[0-9]+\.([0-9a-f]{7})$/\1/p' <<< "$CURRENT")"
+              if [[ "$CURRENT_SHA" != "${GITHUB_SHA::7}" ]]; then
+                echo "::error::${CAPGO_CHANNEL} holds native baseline ${CURRENT} for ${APP_VERSION} from commit ${CURRENT_SHA:-unknown}, not ${GITHUB_SHA::7}: only a retry of that release may reuse its version. Bump \"version\" in package.json (or finish that release by re-running its failed job) instead of submitting other binaries to the stores." >&2
+                exit 1
+              fi
             fi
           fi
       - name: Request Android build
@@ -734,12 +742,22 @@ jobs:
           # A native baseline with a higher native version already on the channel (a newer native release
           # that uploaded its baseline but did not move the tag) makes upload-native-baseline refuse this
           # run after its store submission, whatever the run numbers: apply that same check before any
-          # cloud build. An equal version is a retry of an unfinished release and may complete.
+          # cloud build. An equal version is accepted only as a retry from the same commit (below).
           if [[ "$CURRENT" == *"+native."* ]]; then
             CURRENT_VERSION="${CURRENT%%+*}"
             if [[ "$(printf '%s\n%s\n' "$CURRENT_VERSION" "$APP_VERSION" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" != "$APP_VERSION" ]]; then
               echo "::error::${CAPGO_CHANNEL} holds native baseline ${CURRENT}, above this release's native version ${APP_VERSION}. Finish that release (re-run its failed job) instead of submitting lower binaries to the stores." >&2
               exit 1
+            fi
+            # An equal version is a retry of that unfinished release, so it must come from the same commit: the
+            # baseline name ends with its source commit (+native.<run>.<attempt>.<sha7>). Binaries built from
+            # another commit under the same version could not be told apart by the floor.
+            if [[ "$CURRENT_VERSION" == "$APP_VERSION" ]]; then
+              CURRENT_SHA="$(sed -nE 's/^[^+]*\+native\.[0-9]+\.[0-9]+\.([0-9a-f]{7})$/\1/p' <<< "$CURRENT")"
+              if [[ "$CURRENT_SHA" != "${GITHUB_SHA::7}" ]]; then
+                echo "::error::${CAPGO_CHANNEL} holds native baseline ${CURRENT} for ${APP_VERSION} from commit ${CURRENT_SHA:-unknown}, not ${GITHUB_SHA::7}: only a retry of that release may reuse its version. Bump \"version\" in package.json (or finish that release by re-running its failed job) instead of submitting other binaries to the stores." >&2
+                exit 1
+              fi
             fi
           fi
       - name: Request iOS build (app + widget extension)
@@ -887,7 +905,7 @@ jobs:
       - name: Stop if a newer run already shipped to the channel
         # A retried older run could replace a newer live update (OTA releases never move the release
         # tag; a re-run of a completed native release keeps passing the tag check). Bundle names carry
-        # this workflow's run number (+build.N.A / +native.N.A): refuse to publish when the channel already
+        # this workflow's run number (+build.N.A / +native.N.A.S): refuse to publish when the channel already
         # holds a bundle from a later run.
         env:
           CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
@@ -936,6 +954,16 @@ jobs:
               echo "::error::${CAPGO_CHANNEL} holds native baseline ${CURRENT}, above this release's native version ${APP_VERSION}. Finish that release (re-run its failed job) instead of lowering the floor." >&2
               exit 1
             fi
+            # An equal version is a retry of that unfinished release, so it must come from the same commit: the
+            # baseline name ends with its source commit (+native.<run>.<attempt>.<sha7>). Binaries built from
+            # another commit under the same version could not be told apart by the floor.
+            if [[ "$CURRENT_VERSION" == "$APP_VERSION" ]]; then
+              CURRENT_SHA="$(sed -nE 's/^[^+]*\+native\.[0-9]+\.[0-9]+\.([0-9a-f]{7})$/\1/p' <<< "$CURRENT")"
+              if [[ "$CURRENT_SHA" != "${GITHUB_SHA::7}" ]]; then
+                echo "::error::${CAPGO_CHANNEL} holds native baseline ${CURRENT} for ${APP_VERSION} from commit ${CURRENT_SHA:-unknown}, not ${GITHUB_SHA::7}: only a retry of that release may reuse its version. Bump \"version\" in package.json (or finish that release by re-running its failed job) instead of replacing its baseline." >&2
+                exit 1
+              fi
+            fi
           fi
       - name: Use the metadata update strategy on the channel
         env:
@@ -955,7 +983,7 @@ jobs:
           bunx @capgo/cli@latest bundle upload "$APP_ID" \
             --path dist \
             --channel "$CAPGO_CHANNEL" \
-            --bundle "${APP_VERSION}+native.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}" \
+            --bundle "${APP_VERSION}+native.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}.${GITHUB_SHA::7}" \
             --comment "native ${APP_VERSION} baseline, GitHub ${GITHUB_SHA::7}" \
             --delta \
             --min-update-version "$APP_VERSION" \
