@@ -92,7 +92,7 @@ A release native build (the default `build_mode=release`) of **both** platforms 
 
 **Bootstrap (once, before the first release).** Every push or manual run except pull requests starts by reading the release marker tag `capgo-native-production` (`capgo-native-<channel>` for other channels). Until it exists, every automatic run fails, so no live update can reach the installed binaries before a native baseline is recorded. There are two ways to create it:
 
-**(a) You know the exact commit the store binaries were built from.** Tag that commit with their native version, then re-run the workflow. For this app that is `08fcaff`: its `package.json` is `1.1.23`, run 46571588170 of the previous workflow built both platforms from it as 1.1.23 (Google Play production versionCode 17, App Store Connect upload), it is the last successful native build, and later commits only change `site/`:
+**(a) You know the exact commit the store binaries were built from.** Tag that commit with their native version, then re-run the workflow. For this app that is `08fcaff`: its `package.json` is `1.1.23`, run 46571588170 of the previous workflow built both platforms from it as 1.1.23 (Google Play production track versionCode 17; iOS uploaded to TestFlight, with no App Store release yet), it is the last successful native build, and later commits only change `site/`:
 
 ```sh
 git tag -a capgo-native-production -m 'native-version=1.1.23' 08fcafff6460550c236e13ce2513ba8ff473ee26
