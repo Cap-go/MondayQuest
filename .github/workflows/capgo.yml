@@ -340,6 +340,21 @@ jobs:
             exit 1
           fi
 
+          #    A release-mode native build also moves the tag onto this commit, so the commit must already be
+          #    on the default branch: a tag moved onto a feature branch that is later squash-merged or rebased
+          #    is not an ancestor of the default branch, and every later native release would fail check 5.
+          #    (A bootstrap release is already limited to runs dispatched from the default branch.)
+          if [[ "$RELEASE_TYPE" == "native" && "$CAPGO_BUILD_MODE" == "release" && "$BOOTSTRAP" != "true" ]]; then
+            if [[ -z "$DEFAULT_BRANCH" ]] || ! git fetch --quiet --no-tags origin "+refs/heads/${DEFAULT_BRANCH}:refs/remotes/origin/${DEFAULT_BRANCH}"; then
+              echo "::error::Could not read the default branch (${DEFAULT_BRANCH:-unknown}) to check this native release; not releasing." >&2
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" "refs/remotes/origin/${DEFAULT_BRANCH}"; then
+              echo "::error::Native release builds move the release tag, so they must use a commit already on ${DEFAULT_BRANCH}; ${GITHUB_SHA::7} (${GITHUB_REF}) is not. Merge it into ${DEFAULT_BRANCH} first, then release from there (or use build_mode=debug for a test build)." >&2
+              exit 1
+            fi
+          fi
+
           # 6. The binaries ask for CapacitorUpdater.defaultChannel from capacitor.config.ts. When it is not
           #    set (as today) they follow the app's public default channel on Capgo, which is `production`.
           #    A native release for another channel would ship binaries that follow the wrong channel.
