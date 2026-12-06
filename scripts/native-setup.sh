@@ -45,6 +45,8 @@ if [ -d ios/App ]; then
   "$PB" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string mondayquest" "$INFO"
 
   cp native/ios/App/App.entitlements ios/App/App/App.entitlements
+  # Replace the widget copy so files deleted from native/ do not linger in ios/.
+  rm -rf ios/App/MondayQuestWidget
   mkdir -p ios/App/MondayQuestWidget
   cp native/ios/MondayQuestWidget/* ios/App/MondayQuestWidget/
 

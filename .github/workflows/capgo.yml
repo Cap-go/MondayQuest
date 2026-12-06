@@ -139,15 +139,29 @@ jobs:
         # letting a native release ship the old widget and move the release tag past the change.
         run: |
           STALE=()
-          check_copy() { cmp -s "$1" "$2" || STALE+=("$2 (source: $1)"); }
-          check_copy native/ios/App/App.entitlements ios/App/App/App.entitlements
-          for SRC in native/ios/MondayQuestWidget/*; do
-            check_copy "$SRC" "ios/App/MondayQuestWidget/${SRC##*/}"
-          done
+          # App entitlements: a single file copied by scripts/native-setup.sh.
+          cmp -s native/ios/App/App.entitlements ios/App/App/App.entitlements ||
+            STALE+=("ios/App/App/App.entitlements (source: native/ios/App/App.entitlements)")
+          # Widget: the copy must hold exactly the native/ files, both ways (edited, missing, or stale
+          # leftovers of a deleted source all fail).
+          if ! WIDGET_DIFF="$(diff -rq native/ios/MondayQuestWidget ios/App/MondayQuestWidget 2>&1)"; then
+            while IFS= read -r LINE; do STALE+=("$LINE"); done <<<"$WIDGET_DIFF"
+          fi
+          # The widget target registers a fixed file list (scripts/ios-widget-target.rb); it must match
+          # native/, and the committed Xcode project must reference each file.
+          REGISTERED="$(grep -oE "group\.new_file\('[^']+'\)" scripts/ios-widget-target.rb | sed -E "s/.*\('([^']+)'\)/\1/" | sort)"
+          NATIVE_FILES="$(find native/ios/MondayQuestWidget -type f -exec basename {} \; | sort)"
+          if [[ "$REGISTERED" != "$NATIVE_FILES" ]]; then
+            STALE+=("widget files registered by scripts/ios-widget-target.rb ($(tr '\n' ' ' <<<"$REGISTERED")) differ from native/ios/MondayQuestWidget ($(tr '\n' ' ' <<<"$NATIVE_FILES")): update the script and the Xcode project")
+          fi
+          while IFS= read -r F; do
+            grep -qF "path = ${F};" ios/App/App.xcodeproj/project.pbxproj || grep -qF "path = \"${F}\";" ios/App/App.xcodeproj/project.pbxproj ||
+              STALE+=("ios/App/App.xcodeproj does not reference widget file ${F}")
+          done <<<"$NATIVE_FILES"
           if (( ${#STALE[@]} > 0 )); then
-            echo "::error::The iOS project is out of sync with native/ (missing or different):" >&2
+            echo "::error::The iOS project is out of sync with native/:" >&2
             printf '  %s\n' "${STALE[@]}" >&2
-            echo "Run 'bun run native:setup' on a Mac and commit the updated ios/ files." >&2
+            echo "Run 'bun run native:setup' on a Mac (it replaces ios/App/MondayQuestWidget with native/ and registers the files) and commit the updated ios/ files." >&2
             exit 1
           fi
           echo "ios/ copies match native/"
