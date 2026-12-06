@@ -57,7 +57,7 @@ bun run ios          # build + sync + open Xcode
 bun run android
 ```
 
-After `cap add` (or when changing permissions), run `bun run native:setup`. It applies the Info.plist keys, the URL scheme `mondayquest://`, the entitlements (HealthKit + App Group `group.ee.forgr.mondayquest.widgetkit`), adds the `MondayQuestWidget` extension target, and patches the Android manifest. The widget SwiftUI source lives in `native/ios/MondayQuestWidget/`; Xcode (and the Capgo cloud build) compiles the copy that `native:setup` writes to `ios/App/MondayQuestWidget/`, so commit both. CI fails when a committed `ios/` copy differs from its `native/` source.
+After `cap add` (or when changing permissions), run `bun run native:setup`. It applies the Info.plist keys, the URL scheme `mondayquest://`, the entitlements (HealthKit + App Group `group.ee.forgr.mondayquest.widgetkit`), adds the `MondayQuestWidget` extension target, and patches the Android manifest. The widget SwiftUI source lives in `native/ios/MondayQuestWidget/`; Xcode (and the Capgo cloud build) compiles the copy that `native:setup` writes to `ios/App/MondayQuestWidget/`, so commit both. CI fails when a committed `ios/` copy differs from its `native/` source, or when a widget file is missing from `scripts/ios-widget-target.rb` or from the Xcode project. `native:setup` registers widget files only when it creates the target, so after adding or removing a widget file in an existing project, also list it in `scripts/ios-widget-target.rb`, add or remove it in the `MondayQuestWidget` group in Xcode (target membership `MondayQuestWidget` for Swift files), and commit `ios/App/App.xcodeproj/project.pbxproj`.
 
 ## Release (GitHub Actions → Capgo)
 

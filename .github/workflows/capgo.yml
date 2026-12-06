@@ -161,7 +161,8 @@ jobs:
           if (( ${#STALE[@]} > 0 )); then
             echo "::error::The iOS project is out of sync with native/:" >&2
             printf '  %s\n' "${STALE[@]}" >&2
-            echo "Run 'bun run native:setup' on a Mac (it replaces ios/App/MondayQuestWidget with native/ and registers the files) and commit the updated ios/ files." >&2
+            echo "Run 'bun run native:setup' on a Mac and commit the updated ios/ files: it replaces ios/App/MondayQuestWidget with native/, and creates the widget target with the files listed in scripts/ios-widget-target.rb only when that target does not exist yet." >&2
+            echo "When you add or remove a widget file and the MondayQuestWidget target already exists, also list it in scripts/ios-widget-target.rb, add or remove it in the MondayQuestWidget group in Xcode (target membership MondayQuestWidget for Swift files), and commit ios/App/App.xcodeproj/project.pbxproj." >&2
             exit 1
           fi
           echo "ios/ copies match native/"
