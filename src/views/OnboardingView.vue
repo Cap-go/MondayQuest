@@ -8,6 +8,7 @@ import BrandMark from '~/components/BrandMark.vue'
 import InkCheck from '~/components/InkCheck.vue'
 import QuestIcon from '~/components/QuestIcon.vue'
 import QuestPage from '~/components/QuestPage.vue'
+import { useL } from '~/composables/useL'
 import { CHALLENGES } from '~/data/challenges'
 import { tr } from '~/i18n/translate'
 import { isMonday, nextMonday } from '~/lib/date'
@@ -18,6 +19,8 @@ import { useQuest } from '~/stores/quest'
 
 const quest = useQuest()
 const router = useRouter()
+const L = useL()
+const ios = Capacitor.getPlatform() === 'ios'
 const step = ref(0)
 const demo = ref(false)
 const STEPS = 5
@@ -105,6 +108,14 @@ function finish(choice: 'today' | 'monday' | 'browse') {
             <p class="t-body text-sm text-graphite mt-1">
               {{ $t('settings.healthText') }}
             </p>
+            <template v-if="ios">
+              <p class="t-label mt-4">
+                {{ L('Apple Health') }}
+              </p>
+              <p class="t-body text-sm text-graphite mt-1">
+                {{ L('With your permission, Monday Quest uses HealthKit to save completed meditation sessions as Mindful Minutes in Apple Health.') }}
+              </p>
+            </template>
           </div>
         </section>
 

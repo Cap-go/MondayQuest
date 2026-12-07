@@ -18,8 +18,8 @@ if [ -d ios/App ]; then
   plist_set "$INFO" NSPhotoLibraryUsageDescription string "Pick the photo of the day for the Reflection challenge."
   plist_set "$INFO" NSMicrophoneUsageDescription string "Dictate your three good things for the Gratitude challenge."
   plist_set "$INFO" NSSpeechRecognitionUsageDescription string "Turn your voice into text in your journal."
-  plist_set "$INFO" NSHealthShareUsageDescription string "Read your steps and floors to tick your challenges automatically."
-  plist_set "$INFO" NSHealthUpdateUsageDescription string "Save your meditation minutes to Health."
+  plist_set "$INFO" NSHealthShareUsageDescription string "Monday Quest does not read your Health data. It only saves completed meditation sessions as Mindful Minutes in Apple Health."
+  plist_set "$INFO" NSHealthUpdateUsageDescription string "Monday Quest uses HealthKit to save completed meditation sessions as Mindful Minutes in Apple Health."
   plist_set "$INFO" NSLocationWhenInUseUsageDescription string "Your approximate location is used on this phone only to work out the next sunrise for the Rising sun alarm."
   # @capacitor/geolocation links a background-location API. App Store Connect
   # (ITMS-90683) requires this key even though the app only reads location while in use.
