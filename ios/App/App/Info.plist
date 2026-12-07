@@ -44,9 +44,9 @@
 	<key>NSCameraUsageDescription</key>
 	<string>For the Reflection challenge: someone takes your photo every day.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Read your steps and floors to tick your challenges automatically.</string>
+	<string>Monday Quest does not read your Health data. It only saves completed meditation sessions as Mindful Minutes in Apple Health.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Save your meditation minutes to Health.</string>
+	<string>Monday Quest uses HealthKit to save completed meditation sessions as Mindful Minutes in Apple Health.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Your approximate location is used on this phone only to work out the next sunrise for the Rising sun alarm.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
