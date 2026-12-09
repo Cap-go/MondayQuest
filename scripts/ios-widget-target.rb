@@ -7,7 +7,7 @@ ROOT = File.expand_path('..', __dir__)
 PROJECT = File.join(ROOT, 'ios/App/App.xcodeproj')
 APP_ID = 'ee.forgr.mondayquest'
 WIDGET = 'MondayQuestWidget'
-DEPLOYMENT = '17.0'
+DEPLOYMENT = '16.0'
 
 project = Xcodeproj::Project.open(PROJECT)
 app = project.targets.find { |t| t.name == 'App' }

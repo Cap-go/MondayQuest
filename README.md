@@ -6,7 +6,7 @@
 - **Bonus level**: create your own challenges.
 - **Hardcore mode**: start all 5 challenges of a level in the same week.
 
-Stack: Vue 3 + Vite + Tailwind 4 + Pinia, Capacitor 8, Bun.
+Stack: Vue 3 + Vite + Tailwind 4 + Pinia, Capacitor 9, Bun.
 
 ## Each challenge has its own tracker
 

@@ -22,6 +22,13 @@ const config: CapacitorConfig = {
       launchAutoHide: false,
       backgroundColor: '#f6f4ef',
       showSpinner: false,
+      // Capacitor 9 changed the Android default to 0; keep the 200 ms fade the app shipped with.
+      launchFadeOutDuration: 200,
+    },
+    SystemBars: {
+      // Capacitor 9 defaults to 'native' on Android; keep the Capacitor 8 behavior (web view
+      // edge to edge, safe areas handled in CSS by src/styles/main.css).
+      insetsHandling: 'css',
     },
     CapacitorUpdater: {
       autoUpdate: true,
