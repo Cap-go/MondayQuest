@@ -248,6 +248,15 @@ function custom() {
     </section>
 
     <section class="mt-8">
+      <h2 class="t-label">
+        {{ L('Live updates') }}
+      </h2>
+      <p class="t-body text-sm text-graphite mt-2">
+        {{ L('Monday Quest uses Capgo live updates to deliver bug fixes and small improvements between App Store and Google Play releases. Live updates only change the app\'s web content. New features and permissions always come through a store update.') }}
+      </p>
+    </section>
+
+    <section class="mt-8">
       <p class="t-label">
         {{ L('About') }}
       </p>

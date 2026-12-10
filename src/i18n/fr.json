@@ -829,5 +829,7 @@
   "☾ Room is dark": "☾ Chambre dans le noir",
   "Give up this week?": "Abandonner cette semaine ?",
   "The days you ticked stay in your notebook.": "Les jours cochés restent dans votre carnet.",
-  "Every challenge, tick and note is deleted from this phone. This cannot be undone.": "Chaque défi, case cochée et note est supprimé de ce téléphone. Impossible de revenir en arrière."
+  "Every challenge, tick and note is deleted from this phone. This cannot be undone.": "Chaque défi, case cochée et note est supprimé de ce téléphone. Impossible de revenir en arrière.",
+  "Live updates": "Mises à jour en direct",
+  "Monday Quest uses Capgo live updates to deliver bug fixes and small improvements between App Store and Google Play releases. Live updates only change the app's web content. New features and permissions always come through a store update.": "Monday Quest utilise les mises à jour en direct de Capgo pour livrer des corrections de bugs et de petites améliorations entre deux versions publiées sur l'App Store et Google Play. Les mises à jour en direct ne modifient que le contenu web de l'app. Les nouvelles fonctionnalités et autorisations arrivent toujours par une mise à jour depuis le store."
 }

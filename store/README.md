@@ -50,6 +50,10 @@ Repeat for `fr-FR` using its screenshot folder. Replacement affects only the sel
 
 `bun run test:layout` checks plugin-provided side insets, web fallback tabs, water tracking, and progress preservation through responsive resizing against a preview server on port 5288. Override `SCREENSHOT_URL` or `CHROMIUM_PATH` as needed. It does not generate store screenshots or replace native verification.
 
+## App Review notes
+
+`store/app-review-notes.md` holds the live updates disclosure required by App Review Guidelines 2.3.1(a) and 2.5.19. Paste it into App Store Connect > App Review Information > Notes on every submission; the release workflow does not set review notes.
+
 ## Other creative assets
 
 Creative assets live in `store/creative/`. `store/creative/render.ts` expects iPhone screenshots copied next to the templates as s1–s4.png and the Archivo/Didact fonts.
