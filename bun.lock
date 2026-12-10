@@ -43,7 +43,7 @@
         "@capgo/capacitor-speech-recognition": "^9.0.0",
         "@capgo/capacitor-speech-synthesis": "^9.0.0",
         "@capgo/capacitor-transitions": "^9.0.2",
-        "@capgo/capacitor-updater": "^9.0.6",
+        "@capgo/capacitor-updater": "^9.1.0",
         "@capgo/capacitor-volume-buttons": "^9.0.0",
         "@capgo/capacitor-widget-kit": "^9.0.3",
         "@capgo/native-purchases": "^9.0.0",
@@ -174,7 +174,7 @@
 
     "@capgo/capacitor-transitions": ["@capgo/capacitor-transitions@9.0.2", "", { "peerDependencies": { "react": ">=18.0.0", "react-dom": ">=18.0.0", "solid-js": ">=1.0.0", "svelte": ">=4.0.0", "vue": ">=3.0.0" }, "optionalPeers": ["react", "react-dom", "solid-js", "svelte", "vue"] }, "sha512-50JRi1oFTjeRNKTM46Dtr9hH3mwlNG0vNuy6jYu0eJeFRDkFH+1RiZ4NzuZbofsrkqqDuyvxBjyfGMxA2AebLQ=="],
 
-    "@capgo/capacitor-updater": ["@capgo/capacitor-updater@9.0.6", "", { "peerDependencies": { "@capacitor/core": "^9.0.0" } }, "sha512-v8qDjvGUYcTMHnIJHyd+2Nka+JfxA3xWwXi4ZF+L48wb4XjgZVB1+1dhr1pCO99mAfsjw96K1MBNVQ929DWFyQ=="],
+    "@capgo/capacitor-updater": ["@capgo/capacitor-updater@9.1.0", "", { "peerDependencies": { "@capacitor/core": "^9.0.0" } }, "sha512-9DIOctReOwWjOp13KXaeuzKGHsw5CZ09G7maN442mqURpdAtDF150jfjppiPW0mbxjWTAdcKoeOXA0xxbv1W9w=="],
 
     "@capgo/capacitor-volume-buttons": ["@capgo/capacitor-volume-buttons@9.0.0", "", { "peerDependencies": { "@capacitor/core": "^9.0.0" } }, "sha512-87er9qHVvp2FWrfKD7ZLmIcPJbuZKdoEzHhkTNDJFNXoBqkq/GBY1QywhvtQ1zNy7YS9riDYP2zOc6V41+fWiA=="],
 

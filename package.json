@@ -62,7 +62,7 @@
     "@capgo/capacitor-speech-recognition": "^9.0.0",
     "@capgo/capacitor-speech-synthesis": "^9.0.0",
     "@capgo/capacitor-transitions": "^9.0.2",
-    "@capgo/capacitor-updater": "^9.0.6",
+    "@capgo/capacitor-updater": "^9.1.0",
     "@capgo/capacitor-volume-buttons": "^9.0.0",
     "@capgo/capacitor-widget-kit": "^9.0.3",
     "@capgo/native-purchases": "^9.0.0",
