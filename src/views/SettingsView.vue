@@ -252,7 +252,7 @@ function custom() {
         {{ L('Live updates') }}
       </h2>
       <p class="t-body text-sm text-graphite mt-2">
-        {{ L('Monday Quest uses Capgo live updates to deliver bug fixes and small improvements between App Store and Google Play releases. Live updates only change the app\'s web content. New features and permissions always come through a store update.') }}
+        {{ L('Monday Quest uses Capgo live updates to deliver bug fixes and small improvements between App Store and Google Play releases. Live updates only change the app\'s web content. Anything that needs new native code or new permissions always comes through a store update.') }}
       </p>
     </section>
 
