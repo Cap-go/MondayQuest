@@ -1272,6 +1272,7 @@ jobs:
           ARGS=(
             build request "$APP_ID"
             --platform ios
+            --xcode-version 27
             --path .
             --sync-ios-version
             --skip-marketing-version-bump

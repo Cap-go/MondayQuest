@@ -14,8 +14,10 @@ export function notifyReady() {
     .then(({ bundle }) => { bundleVersion.value = bundle.version })
     .catch(() => {})
   void CapacitorUpdater.getBuiltinVersion().then(v => (nativeVersion.value = v.version)).catch(() => {})
-  CapacitorUpdater.addListener('downloadComplete', ({ bundle }) => {
-    toast.info('Monday Quest', { message: `↻ ${bundle.version}`, icon: 'arrow.down.circle', duration: 2500 })
+  // Since @capgo/capacitor-updater 9, every event arrives through the single `updaterEvent` listener.
+  CapacitorUpdater.addListener('updaterEvent', (event) => {
+    if (event.type === 'downloadComplete')
+      toast.info('Monday Quest', { message: `↻ ${event.data.bundle.version}`, icon: 'arrow.down.circle', duration: 2500 })
   })
 }
 
