@@ -19,6 +19,12 @@ const urgent = new Set<string>()
 /** Prefetch of everything else, grouped by an optional context hint for the translator. */
 const bulk = new Map<string, string | undefined>()
 const inflight = new Set<string>()
+/**
+ * Strings the worker could not translate (it answers null for them). Kept in memory only: they are
+ * never put in `dict` or Preferences, and tr() does not re-request them for the rest of the session
+ * (it would on every render otherwise). A new launch starts empty, so they are retried then.
+ */
+const failed = new Set<string>()
 const PARALLEL = 3
 let flushTimer: ReturnType<typeof setTimeout> | undefined
 let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -55,7 +61,7 @@ export function tr(en: string): string {
   const hit = dict.get(en)
   if (hit !== undefined)
     return hit
-  if (!inflight.has(en)) {
+  if (!inflight.has(en) && !failed.has(en)) {
     urgent.add(en)
     bulk.delete(en)
     schedule()
@@ -68,7 +74,7 @@ export function prefetch(texts: Iterable<string>, context?: string) {
   if (lang.value === 'en')
     return
   for (const t of texts) {
-    if (translatable(t) && !dict.has(t) && !urgent.has(t) && !inflight.has(t))
+    if (translatable(t) && !dict.has(t) && !urgent.has(t) && !inflight.has(t) && !failed.has(t))
       bulk.set(t, context)
   }
   schedule()
@@ -121,18 +127,20 @@ async function send(texts: string[], context?: string) {
     const res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lang: target, texts, context }) })
     if (!res.ok)
       throw new Error(String(res.status))
-    const { translations } = await res.json() as { translations: string[] }
+    const { translations } = await res.json() as { translations: (string | null)[] }
     if (lang.value !== target)
       return
     texts.forEach((t, j) => {
       const v = translations[j]
       if (typeof v === 'string' && v)
         dict.set(t, v)
+      else
+        failed.add(t)
     })
     persistSoon()
   }
   catch {
-    // Offline or worker error: stay in English for these, retry on next launch.
+    // Offline or worker error: stay in English for these (nothing is cached), retry on next launch.
   }
   finally {
     texts.forEach(t => inflight.delete(t))
@@ -156,6 +164,7 @@ export async function setLanguage(code: string, tag = code) {
   lang.value = code
   langTag.value = tag
   dict.clear()
+  failed.clear()
   urgent.clear()
   bulk.clear()
   if (code === 'en')

@@ -1,0 +1,92 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const prefs = new Map<string, string>()
+vi.mock('@capacitor/preferences', () => ({
+  Preferences: {
+    get: vi.fn(async ({ key }: { key: string }) => ({ value: prefs.get(key) ?? null })),
+    set: vi.fn(async ({ key, value }: { key: string, value: string }) => { prefs.set(key, value) }),
+  },
+}))
+
+const GOOD = 'Mach heute einen langen Spaziergang'
+const BAD = 'Drink a glass of water'
+const SRC = 'Take a long walk today'
+
+/** Worker stand-in: translates SRC, answers null for BAD. Records every request body. */
+function stubWorker(answer: (texts: string[]) => (string | null)[]) {
+  const calls: string[][] = []
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
+    const { texts } = JSON.parse(init.body) as { texts: string[] }
+    calls.push(texts)
+    return new Response(JSON.stringify({ translations: answer(texts) }), { status: 200 })
+  }))
+  return calls
+}
+
+async function load() {
+  vi.resetModules()
+  return await import('../src/i18n/translate')
+}
+
+async function settle() {
+  await vi.advanceTimersByTimeAsync(100)
+  await vi.advanceTimersByTimeAsync(1000)
+}
+
+describe('translate client failure path', () => {
+  beforeEach(() => {
+    prefs.clear()
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps failed entries out of the dict and Preferences', async () => {
+    stubWorker(texts => texts.map(t => (t === SRC ? GOOD : null)))
+    const { setLanguage, tr } = await load()
+    await setLanguage('de')
+    expect(tr(SRC)).toBe(SRC)
+    expect(tr(BAD)).toBe(BAD)
+    await settle()
+    expect(tr(SRC)).toBe(GOOD)
+    expect(tr(BAD)).toBe(BAD)
+    const saved = JSON.parse(prefs.get('mq.i18n.de') ?? '{}') as Record<string, string>
+    expect(saved).toEqual({ [SRC]: GOOD })
+  })
+
+  it('does not re-request a failed entry on later renders in the same session', async () => {
+    const calls = stubWorker(texts => texts.map(() => null))
+    const { setLanguage, tr, prefetch } = await load()
+    await setLanguage('de')
+    tr(BAD)
+    await settle()
+    expect(calls).toEqual([[BAD]])
+    for (let i = 0; i < 5; i++) {
+      tr(BAD)
+      prefetch([BAD])
+      await settle()
+    }
+    expect(calls).toEqual([[BAD]])
+  })
+
+  it('retries a failed entry on the next launch', async () => {
+    let ok = false
+    const calls = stubWorker(texts => texts.map(t => (ok ? `de:${t}` : null)))
+    const first = await load()
+    await first.setLanguage('de')
+    first.tr(BAD)
+    await settle()
+    expect(calls).toEqual([[BAD]])
+    expect(JSON.parse(prefs.get('mq.i18n.de') ?? '{}')).toEqual({})
+
+    ok = true
+    const second = await load()
+    await second.setLanguage('de')
+    expect(second.tr(BAD)).toBe(BAD)
+    await settle()
+    expect(calls).toEqual([[BAD], [BAD]])
+    expect(second.tr(BAD)).toBe(`de:${BAD}`)
+  })
+})
