@@ -89,4 +89,31 @@ describe('translate client failure path', () => {
     expect(calls).toEqual([[BAD], [BAD]])
     expect(second.tr(BAD)).toBe(`de:${BAD}`)
   })
+
+  it('drops a stale response that outlives a language switch (de to es to de)', async () => {
+    const pending: Array<() => void> = []
+    const calls: string[][] = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
+      const { texts } = JSON.parse(init.body) as { texts: string[] }
+      calls.push(texts)
+      return await new Promise<Response>((resolve) => {
+        pending.push(() => resolve(new Response(JSON.stringify({ translations: texts.map(() => null) }), { status: 200 })))
+      })
+    }))
+    const { setLanguage, tr } = await load()
+    await setLanguage('de')
+    tr(BAD)
+    await settle()
+    expect(calls).toEqual([[BAD]])
+
+    await setLanguage('es')
+    await setLanguage('de')
+    pending[0]!()
+    await settle()
+
+    // The stale failure must not suppress the string in the fresh German session: it is requested again.
+    tr(BAD)
+    await settle()
+    expect(calls).toEqual([[BAD], [BAD]])
+  })
 })

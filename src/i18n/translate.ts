@@ -25,6 +25,8 @@ const inflight = new Set<string>()
  * (it would on every render otherwise). A new launch starts empty, so they are retried then.
  */
 const failed = new Set<string>()
+/** Bumped by every setLanguage(), so a response that outlives a language switch (even de to es to de) is dropped. */
+let generation = 0
 const PARALLEL = 3
 let flushTimer: ReturnType<typeof setTimeout> | undefined
 let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -122,13 +124,14 @@ function pump() {
 
 async function send(texts: string[], context?: string) {
   const target = lang.value
+  const gen = generation
   texts.forEach(t => inflight.add(t))
   try {
     const res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lang: target, texts, context }) })
     if (!res.ok)
       throw new Error(String(res.status))
     const { translations } = await res.json() as { translations: (string | null)[] }
-    if (lang.value !== target)
+    if (lang.value !== target || gen !== generation)
       return
     texts.forEach((t, j) => {
       const v = translations[j]
@@ -143,7 +146,9 @@ async function send(texts: string[], context?: string) {
     // Offline or worker error: stay in English for these (nothing is cached), retry on next launch.
   }
   finally {
-    texts.forEach(t => inflight.delete(t))
+    // A newer language selection already reset inflight and may have re-requested the same keys.
+    if (gen === generation)
+      texts.forEach(t => inflight.delete(t))
   }
 }
 
@@ -163,8 +168,10 @@ function persistSoon() {
 export async function setLanguage(code: string, tag = code) {
   lang.value = code
   langTag.value = tag
+  generation++
   dict.clear()
   failed.clear()
+  inflight.clear()
   urgent.clear()
   bulk.clear()
   if (code === 'en')
