@@ -19,6 +19,14 @@ const urgent = new Set<string>()
 /** Prefetch of everything else, grouped by an optional context hint for the translator. */
 const bulk = new Map<string, string | undefined>()
 const inflight = new Set<string>()
+/**
+ * Strings the worker could not translate (it answers null for them). Kept in memory only: they are
+ * never put in `dict` or Preferences, and tr() does not re-request them for the rest of the session
+ * (it would on every render otherwise). A new launch starts empty, so they are retried then.
+ */
+const failed = new Set<string>()
+/** Bumped by every setLanguage(), so a response that outlives a language switch (even de to es to de) is dropped. */
+let generation = 0
 const PARALLEL = 3
 let flushTimer: ReturnType<typeof setTimeout> | undefined
 let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -55,7 +63,7 @@ export function tr(en: string): string {
   const hit = dict.get(en)
   if (hit !== undefined)
     return hit
-  if (!inflight.has(en)) {
+  if (!inflight.has(en) && !failed.has(en)) {
     urgent.add(en)
     bulk.delete(en)
     schedule()
@@ -68,7 +76,7 @@ export function prefetch(texts: Iterable<string>, context?: string) {
   if (lang.value === 'en')
     return
   for (const t of texts) {
-    if (translatable(t) && !dict.has(t) && !urgent.has(t) && !inflight.has(t))
+    if (translatable(t) && !dict.has(t) && !urgent.has(t) && !inflight.has(t) && !failed.has(t))
       bulk.set(t, context)
   }
   schedule()
@@ -116,26 +124,31 @@ function pump() {
 
 async function send(texts: string[], context?: string) {
   const target = lang.value
+  const gen = generation
   texts.forEach(t => inflight.add(t))
   try {
     const res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lang: target, texts, context }) })
     if (!res.ok)
       throw new Error(String(res.status))
-    const { translations } = await res.json() as { translations: string[] }
-    if (lang.value !== target)
+    const { translations } = await res.json() as { translations: (string | null)[] }
+    if (lang.value !== target || gen !== generation)
       return
     texts.forEach((t, j) => {
       const v = translations[j]
       if (typeof v === 'string' && v)
         dict.set(t, v)
+      else
+        failed.add(t)
     })
     persistSoon()
   }
   catch {
-    // Offline or worker error: stay in English for these, retry on next launch.
+    // Offline or worker error: stay in English for these (nothing is cached), retry on next launch.
   }
   finally {
-    texts.forEach(t => inflight.delete(t))
+    // A newer language selection already reset inflight and may have re-requested the same keys.
+    if (gen === generation)
+      texts.forEach(t => inflight.delete(t))
   }
 }
 
@@ -155,7 +168,10 @@ function persistSoon() {
 export async function setLanguage(code: string, tag = code) {
   lang.value = code
   langTag.value = tag
+  generation++
   dict.clear()
+  failed.clear()
+  inflight.clear()
   urgent.clear()
   bulk.clear()
   if (code === 'en')

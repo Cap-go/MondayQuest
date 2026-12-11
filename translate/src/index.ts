@@ -1,6 +1,7 @@
 // mondayquest-translate: translates Monday Quest's English copy into any language with
 // Workers AI and caches every string forever in KV. The app sends batches of strings,
-// gets them back in order, and keeps its own copy on the device.
+// gets them back in order, and keeps its own copy on the device. An entry the model could
+// not translate comes back as null (never as English), so clients do not cache it as a translation.
 
 interface Env {
   AI: Ai
@@ -66,7 +67,7 @@ function restore(translated: string, kept: string[]): string | null {
   return /__MQ_\d+__/.test(out) ? null : out
 }
 
-/** Reject obviously broken output (empty, absurd length) so English is kept instead. */
+/** Reject obviously broken output (empty, absurd length); the entry is then reported as failed (null). */
 function plausible(src: string, out: string, lang: string) {
   if (!out.trim())
     return false
@@ -125,10 +126,11 @@ async function translateBatch(env: Env, lang: string, items: string[], context?:
   return items.map(() => null)
 }
 
-async function translateAll(env: Env, lang: string, texts: string[], context?: string): Promise<string[]> {
+/** One entry per input text, in order: the translation, or null when the model call failed for it. */
+async function translateAll(env: Env, lang: string, texts: string[], context?: string): Promise<(string | null)[]> {
   const keys = await Promise.all(texts.map(t => sha256(`${VERSION}\n${lang}\n${t}`)))
   const cached = await Promise.all(keys.map(k => env.CACHE.get(k)))
-  const out = texts.map((t, i) => cached[i] ?? '')
+  const out: (string | null)[] = texts.map((_, i) => cached[i] ?? null)
   const missing = [...new Set(texts.filter((_, i) => cached[i] == null))]
   const batches: string[][] = []
   for (let i = 0; i < missing.length; i += BATCH)
@@ -146,7 +148,7 @@ async function translateAll(env: Env, lang: string, texts: string[], context?: s
     if (cached[i] != null)
       return
     const v = done.get(t)
-    out[i] = v ?? t
+    out[i] = v ?? null
     if (v)
       await env.CACHE.put(keys[i]!, v)
   }))

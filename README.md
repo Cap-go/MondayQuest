@@ -41,8 +41,8 @@ All sounds are synthesised by `scripts/gen-sounds.ts` (`bun run sounds`), no thi
 
 All copy is written once, in English: the challenge data (`src/data`), the UI messages (`src/i18n.ts`) and inline strings `L('…')`. The app follows the phone language (or the one picked in Settings) and translates on the fly:
 
-- `translate/` is the **mondayquest-translate** Cloudflare Worker on `translate.mondayquest.com`. It takes `POST /v1/translate { lang, texts[], context? }`, translates in batches of 12 with Workers AI (Llama 4 Scout, strict JSON schema), protects brand names and `{placeholders}`, falls back to English when an output looks wrong, and caches every string forever in KV (`VERSION` in the key; bump it to retranslate everything). Per-IP rate limit.
-- The app (`src/i18n/translate.ts`) shows English instantly, asks for what is on screen first, prefetches every known string (`src/i18n/static-strings.json`, regenerated before each build), and keeps the translations on the device for offline use.
+- `translate/` is the **mondayquest-translate** Cloudflare Worker on `translate.mondayquest.com`. It takes `POST /v1/translate { lang, texts[], context? }`, translates in batches of 12 with Workers AI (Llama 4 Scout, strict JSON schema), protects brand names and `{placeholders}`, answers `null` for an entry whose output looks wrong or whose model call failed (never English, so clients do not cache it), and caches every successful string forever in KV (`VERSION` in the key; bump it to retranslate everything). Per-IP rate limit.
+- The app (`src/i18n/translate.ts`) shows English instantly, asks for what is on screen first, prefetches every known string (`src/i18n/static-strings.json`, regenerated before each build), and keeps the translations on the device for offline use. Entries the worker answers `null` for stay out of the device cache, are not re-requested for the rest of the session, and are retried on the next launch.
 - French uses the original hand-written copy, seeded into the cache. `bun translate/warm.ts [lang…]` pre-translates common languages.
 - Deploy: `cd translate && bunx wrangler deploy`.
 
