@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const prefs = new Map<string, string>()
 vi.mock('@capacitor/preferences', () => ({
   Preferences: {
+    remove: vi.fn(async ({ key }: { key: string }) => { prefs.delete(key) }),
     get: vi.fn(async ({ key }: { key: string }) => ({ value: prefs.get(key) ?? null })),
     set: vi.fn(async ({ key, value }: { key: string, value: string }) => { prefs.set(key, value) }),
   },
@@ -13,12 +14,12 @@ const BAD = 'Drink a glass of water'
 const SRC = 'Take a long walk today'
 
 /** Worker stand-in: translates SRC, answers null for BAD. Records every request body. */
-function stubWorker(answer: (texts: string[]) => (string | null)[]) {
+function stubWorker(answer: (texts: string[]) => (string | null)[], responseVersion = 2) {
   const calls: string[][] = []
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
     const { texts } = JSON.parse(init.body) as { texts: string[] }
     calls.push(texts)
-    return new Response(JSON.stringify({ translations: answer(texts) }), { status: 200 })
+    return new Response(JSON.stringify({ responseVersion, translations: answer(texts) }), { status: 200 })
   }))
   return calls
 }
@@ -48,11 +49,29 @@ describe('translate client failure path', () => {
     const calls = stubWorker(texts => texts.map(t => `de:${t}`))
     const { tr, setLanguage } = await load()
     await setLanguage('de')
+    expect(prefs.has('mq.i18n.de')).toBe(false)
+    expect(JSON.parse(prefs.get('mq.i18n.v2.de')!)).toEqual({ [SRC]: GOOD })
     expect(tr(SRC)).toBe(GOOD)
     tr(BAD)
     await settle()
     expect(calls).toEqual([[BAD]])
     expect(tr(BAD)).toBe(`de:${BAD}`)
+  })
+
+  it('recovers after an older worker echoed a failed translation', async () => {
+    stubWorker(texts => texts, 1)
+    const first = await load()
+    await first.setLanguage('de')
+    first.tr(SRC)
+    await settle()
+    expect(JSON.parse(prefs.get('mq.i18n.v2.de')!)).toEqual({})
+    const calls = stubWorker(() => [GOOD])
+    const second = await load()
+    await second.setLanguage('de')
+    second.tr(SRC)
+    await settle()
+    expect(calls).toEqual([[SRC]])
+    expect(second.tr(SRC)).toBe(GOOD)
   })
 
   it('preserves identical translations from the fixed worker across launches', async () => {

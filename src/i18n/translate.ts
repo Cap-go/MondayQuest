@@ -130,12 +130,12 @@ async function send(texts: string[], context?: string) {
     const res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lang: target, texts, context }) })
     if (!res.ok)
       throw new Error(String(res.status))
-    const { translations } = await res.json() as { translations: (string | null)[] }
+    const { translations, responseVersion } = await res.json() as { responseVersion?: number, translations: (string | null)[] }
     if (lang.value !== target || gen !== generation)
       return
     texts.forEach((t, j) => {
       const v = translations[j]
-      if (typeof v === 'string' && v)
+      if (typeof v === 'string' && v && (v !== t || responseVersion === 2))
         dict.set(t, v)
       else
         failed.add(t)
@@ -177,7 +177,7 @@ export async function setLanguage(code: string, tag = code) {
   bulk.clear()
   if (code === 'en')
     return
-  const current = await Preferences.get({ key: key(code) }).catch(() => ({ value: null }))
+  const current = await Preferences.get({ key: key(code) }).catch(() => ({ value: undefined }))
   // Only legacy dictionaries cached failed lookups as the source string.
   const legacy = current.value === null
   const { value } = legacy
@@ -191,9 +191,15 @@ export async function setLanguage(code: string, tag = code) {
         if (typeof v === 'string' && v && (!legacy || v !== k))
           dict.set(k, v)
       }
+      if (legacy) {
+        await Preferences.set({ key: key(code), value: JSON.stringify(Object.fromEntries(dict)) })
+        await Preferences.remove({ key: `mq.i18n.${code}` })
+      }
     }
     catch {}
   }
+  if (selected !== generation)
+    return
   const bundled = await BUNDLED[code]?.().catch(() => undefined)
   if (selected !== generation)
     return

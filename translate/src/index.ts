@@ -189,6 +189,6 @@ export default {
       return json({ translations: texts })
 
     const context = typeof body.context === 'string' ? body.context.slice(0, 300) : undefined
-    return json({ translations: await translateAll(env, lang, texts, context) })
+    return json({ responseVersion: 2, translations: await translateAll(env, lang, texts, context) })
   },
 } satisfies ExportedHandler<Env>

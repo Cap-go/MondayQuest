@@ -20,7 +20,7 @@ async function call(env: unknown, texts: string[]) {
     body: JSON.stringify({ lang: 'de', texts }),
   })
   const res = await (worker as any).fetch(req, env)
-  return { res, body: await res.json() as { translations: (string | null)[] } }
+  return { res, body: await res.json() as { responseVersion: number, translations: (string | null)[] } }
 }
 
 describe('translate worker failure path', () => {
@@ -30,6 +30,7 @@ describe('translate worker failure path', () => {
     })
     const { res, body } = await call(env, ['Take a long walk today', 'Drink a glass of water'])
     expect(res.status).toBe(200)
+    expect(body.responseVersion).toBe(2)
     expect(body.translations).toEqual([null, null])
     expect(store.size).toBe(0)
   })
