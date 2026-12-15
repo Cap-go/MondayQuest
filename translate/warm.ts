@@ -22,7 +22,7 @@ async function send(lang: string, texts: string[], context?: string) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const res = await fetch('https://translate.mondayquest.com/v1/translate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lang, texts, context }) })
     if (res.ok)
-      return (await res.json() as { translations: string[] }).translations
+      return (await res.json() as { translations: (string | null)[] }).translations
     await new Promise(r => setTimeout(r, 5000))
   }
   return texts
@@ -42,8 +42,8 @@ for (const lang of LANGS) {
       await new Promise(r => setTimeout(r, 5000))
       continue
     }
-    const { translations } = await res.json() as { translations: string[] }
-    kept += translations.filter((t, j) => t === texts[j]).length
+    const { translations } = await res.json() as { translations: (string | null)[] }
+    kept += translations.filter((t, j) => t == null || t === texts[j]).length
   }
   console.log(`${lang}: done (${kept} left in English)`)
 }
