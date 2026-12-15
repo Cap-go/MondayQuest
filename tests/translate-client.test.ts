@@ -55,6 +55,19 @@ describe('translate client failure path', () => {
     expect(tr(BAD)).toBe(`de:${BAD}`)
   })
 
+  it('preserves identical translations from the fixed worker across launches', async () => {
+    const calls = stubWorker(texts => texts)
+    const first = await load()
+    await first.setLanguage('de')
+    first.tr('Start')
+    await settle()
+    const second = await load()
+    await second.setLanguage('de')
+    expect(second.tr('Start')).toBe('Start')
+    await settle()
+    expect(calls).toEqual([['Start']])
+  })
+
   it('does not save the next language into the previous cache', async () => {
     prefs.set('mq.i18n.es', JSON.stringify({ [SRC]: 'Paseo' }))
     stubWorker(texts => texts.map(() => GOOD))
@@ -66,7 +79,7 @@ describe('translate client failure path', () => {
     await setLanguage('es')
     await settle()
     expect(tr(SRC)).toBe('Paseo')
-    expect(prefs.has('mq.i18n.de')).toBe(false)
+    expect(prefs.has('mq.i18n.v2.de')).toBe(false)
   })
 
   it('keeps failed entries out of the dict and Preferences', async () => {
@@ -78,7 +91,7 @@ describe('translate client failure path', () => {
     await settle()
     expect(tr(SRC)).toBe(GOOD)
     expect(tr(BAD)).toBe(BAD)
-    const saved = JSON.parse(prefs.get('mq.i18n.de') ?? '{}') as Record<string, string>
+    const saved = JSON.parse(prefs.get('mq.i18n.v2.de') ?? '{}') as Record<string, string>
     expect(saved).toEqual({ [SRC]: GOOD })
   })
 
@@ -105,7 +118,7 @@ describe('translate client failure path', () => {
     first.tr(BAD)
     await settle()
     expect(calls).toEqual([[BAD]])
-    expect(JSON.parse(prefs.get('mq.i18n.de') ?? '{}')).toEqual({})
+    expect(JSON.parse(prefs.get('mq.i18n.v2.de') ?? '{}')).toEqual({})
 
     ok = true
     const second = await load()

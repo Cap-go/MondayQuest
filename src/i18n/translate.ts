@@ -153,7 +153,7 @@ async function send(texts: string[], context?: string) {
 }
 
 function key(l: string) {
-  return `mq.i18n.${l}`
+  return `mq.i18n.v2.${l}`
 }
 
 function persistSoon() {
@@ -177,13 +177,18 @@ export async function setLanguage(code: string, tag = code) {
   bulk.clear()
   if (code === 'en')
     return
-  const { value } = await Preferences.get({ key: key(code) }).catch(() => ({ value: null }))
+  const current = await Preferences.get({ key: key(code) }).catch(() => ({ value: null }))
+  // Only legacy dictionaries cached failed lookups as the source string.
+  const legacy = current.value === null
+  const { value } = legacy
+    ? await Preferences.get({ key: `mq.i18n.${code}` }).catch(() => ({ value: null }))
+    : current
   if (selected !== generation)
     return
   if (value) {
     try {
       for (const [k, v] of Object.entries(JSON.parse(value) as Record<string, string>)) {
-        if (typeof v === 'string' && v && v !== k)
+        if (typeof v === 'string' && v && (!legacy || v !== k))
           dict.set(k, v)
       }
     }
