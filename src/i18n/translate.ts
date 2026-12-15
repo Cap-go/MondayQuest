@@ -166,9 +166,10 @@ function persistSoon() {
 
 /** Switch language: load the device cache and the bundled dictionary, then fill the gaps from the worker. */
 export async function setLanguage(code: string, tag = code) {
+  clearTimeout(saveTimer)
   lang.value = code
   langTag.value = tag
-  generation++
+  const selected = ++generation
   dict.clear()
   failed.clear()
   inflight.clear()
@@ -177,15 +178,21 @@ export async function setLanguage(code: string, tag = code) {
   if (code === 'en')
     return
   const { value } = await Preferences.get({ key: key(code) }).catch(() => ({ value: null }))
+  if (selected !== generation)
+    return
   if (value) {
     try {
-      for (const [k, v] of Object.entries(JSON.parse(value) as Record<string, string>))
-        dict.set(k, v)
+      for (const [k, v] of Object.entries(JSON.parse(value) as Record<string, string>)) {
+        if (typeof v === 'string' && v && v !== k)
+          dict.set(k, v)
+      }
     }
     catch {}
   }
   const bundled = await BUNDLED[code]?.().catch(() => undefined)
-  if (bundled && lang.value === code) {
+  if (selected !== generation)
+    return
+  if (bundled) {
     for (const [k, v] of Object.entries(bundled.default))
       dict.set(k, v)
   }

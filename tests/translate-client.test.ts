@@ -43,6 +43,32 @@ describe('translate client failure path', () => {
     vi.unstubAllGlobals()
   })
 
+  it('retries legacy English fallbacks and preserves translated entries', async () => {
+    prefs.set('mq.i18n.de', JSON.stringify({ [BAD]: BAD, [SRC]: GOOD }))
+    const calls = stubWorker(texts => texts.map(t => `de:${t}`))
+    const { tr, setLanguage } = await load()
+    await setLanguage('de')
+    expect(tr(SRC)).toBe(GOOD)
+    tr(BAD)
+    await settle()
+    expect(calls).toEqual([[BAD]])
+    expect(tr(BAD)).toBe(`de:${BAD}`)
+  })
+
+  it('does not save the next language into the previous cache', async () => {
+    prefs.set('mq.i18n.es', JSON.stringify({ [SRC]: 'Paseo' }))
+    stubWorker(texts => texts.map(() => GOOD))
+    const { tr, setLanguage } = await load()
+    await setLanguage('de')
+    tr(SRC)
+    await vi.advanceTimersByTimeAsync(150)
+    expect(tr(SRC)).toBe(GOOD)
+    await setLanguage('es')
+    await settle()
+    expect(tr(SRC)).toBe('Paseo')
+    expect(prefs.has('mq.i18n.de')).toBe(false)
+  })
+
   it('keeps failed entries out of the dict and Preferences', async () => {
     stubWorker(texts => texts.map(t => (t === SRC ? GOOD : null)))
     const { setLanguage, tr } = await load()
