@@ -20,3 +20,6 @@
 -renamesourcefileattribute SourceFile
 
 -keep class ee.forgr.mondayquest.MainActivity { *; }
+
+# Room constructs WorkManager's database by reflection during AndroidX startup.
+-keep class androidx.work.impl.WorkDatabase_Impl { public <init>(); }
