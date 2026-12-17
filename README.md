@@ -33,7 +33,7 @@ Everywhere: hand-drawn check animation with a pen-scratch sound and haptics, lon
 
 ## Capgo plugins used
 
-`capacitor-updater` (live updates), `capacitor-native-navigation` (native tab bar, Liquid Glass on iOS 26), `capacitor-transitions` (page transitions + swipe back), `capacitor-sheets`, `capacitor-pretty-toast`, `capacitor-alarm`, `capacitor-rich-notifications` (actions + inline reply), `capacitor-widget-kit` (home/lock-screen widget with an interactive check + Live Activity / Dynamic Island), `capacitor-native-audio`, `capacitor-pedometer`, `capacitor-health`, `camera-preview`, `capacitor-photo-library`, `capacitor-speech-recognition`, `capacitor-speech-synthesis`, `capacitor-keep-awake`, `capacitor-shake`, `capacitor-volume-buttons`, `capacitor-accelerometer`, `capacitor-barometer`, `capacitor-compass`, `capacitor-light-sensor`, `capacitor-brightness`, `capacitor-home-indicator`, `capacitor-navigation-bar`, `capacitor-inappbrowser`, `capacitor-date-picker`, `capacitor-file-sharer`, `capacitor-in-app-review`.
+`capacitor-native-navigation` (native tab bar, Liquid Glass on iOS 26), `capacitor-transitions` (page transitions + swipe back), `capacitor-sheets`, `capacitor-pretty-toast`, `capacitor-alarm`, `capacitor-rich-notifications` (actions + inline reply), `capacitor-widget-kit` (home/lock-screen widget with an interactive check + Live Activity / Dynamic Island), `capacitor-native-audio`, `capacitor-pedometer`, `capacitor-health`, `camera-preview`, `capacitor-photo-library`, `capacitor-speech-recognition`, `capacitor-speech-synthesis`, `capacitor-keep-awake`, `capacitor-shake`, `capacitor-volume-buttons`, `capacitor-accelerometer`, `capacitor-barometer`, `capacitor-compass`, `capacitor-light-sensor`, `capacitor-brightness`, `capacitor-home-indicator`, `capacitor-navigation-bar`, `capacitor-inappbrowser`, `capacitor-date-picker`, `capacitor-file-sharer`, `capacitor-in-app-review`.
 
 All sounds are synthesised by `scripts/gen-sounds.ts` (`bun run sounds`), no third-party samples.
 
@@ -58,6 +58,15 @@ bun run android
 ```
 
 After `cap add` (or when changing permissions), run `bun run native:setup`. It applies the Info.plist keys, the URL scheme `mondayquest://`, the entitlements (HealthKit + App Group `group.ee.forgr.mondayquest.widgetkit`), adds the `MondayQuestWidget` extension target, and patches the Android manifest. The widget SwiftUI source lives in `native/ios/MondayQuestWidget/`; Xcode (and the Capgo cloud build) compiles the copy that `native:setup` writes to `ios/App/MondayQuestWidget/`, so commit both. CI fails when a committed `ios/` copy differs from its `native/` source, or when a widget file is missing from `scripts/ios-widget-target.rb` or from the Xcode project. `native:setup` registers widget files only when it creates the target, so after adding or removing a widget file in an existing project, also list it in `scripts/ios-widget-target.rb`, add or remove it in the `MondayQuestWidget` group in Xcode (target membership `MondayQuestWidget` for Swift files), and commit `ios/App/App.xcodeproj/project.pbxproj`.
+
+## Native releases
+
+The app ships its web content in the store binary. Pushes run checks without publishing bundles. To release, use a manual native build with a new version, verify the listing and review notes in App Store Connect and submit the signed build. Keep bundle publication disabled.
+
+The former release process below is retained for reference only. Its automatic routing, bundle publishing and baseline tagging are disabled.
+
+<details>
+<summary>Previous release process</summary>
 
 ## Release (GitHub Actions → Capgo)
 
@@ -118,3 +127,5 @@ The next native release then needs a `package.json` version above `1.1.23`. Tag 
 Use path (b) instead of (a) if the binaries live in either store turn out not to come from `08fcaff`.
 
 In the Apple Developer portal, enable **App Groups**, **HealthKit** and **Live Activities** for the app ID, and **App Groups** for the widget ID. AlarmKit needs iOS 26; older iOS falls back to a notification.
+
+</details>

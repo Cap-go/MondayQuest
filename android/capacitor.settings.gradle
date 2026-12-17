@@ -102,9 +102,6 @@ project(':capgo-capacitor-speech-recognition').projectDir = new File('../node_mo
 include ':capgo-capacitor-speech-synthesis'
 project(':capgo-capacitor-speech-synthesis').projectDir = new File('../node_modules/@capgo/capacitor-speech-synthesis/android')
 
-include ':capgo-capacitor-updater'
-project(':capgo-capacitor-updater').projectDir = new File('../node_modules/@capgo/capacitor-updater/android')
-
 include ':capgo-capacitor-volume-buttons'
 project(':capgo-capacitor-volume-buttons').projectDir = new File('../node_modules/@capgo/capacitor-volume-buttons/android')
 

@@ -30,11 +30,6 @@ const config: CapacitorConfig = {
       // edge to edge, safe areas handled in CSS by src/styles/main.css).
       insetsHandling: 'css',
     },
-    CapacitorUpdater: {
-      autoUpdate: true,
-      appReadyTimeout: 10000,
-      responseTimeout: 20,
-    },
     StatusBar: {
       style: 'LIGHT',
       overlaysWebView: true,

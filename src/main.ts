@@ -19,15 +19,14 @@ import { setHapticsEnabled } from './services/haptics'
 import { renderTabbar, setupNativeNavigation } from './services/navigation'
 import { clearBadge, initNotifications, localizeNotifications, onNotificationOpen, rescheduleAll } from './services/notifications'
 import { setSoundEnabled, sfx } from './services/sound'
-import { notifyReady } from './services/updater'
+import { loadVersion } from './services/version'
 import { consumeWidgetEvents, syncTodayWidget } from './services/widgets'
 import { useQuest } from './stores/quest'
 import '@capgo/capacitor-transitions'
 import '@capgo/capacitor-sheets'
 import './styles/main.css'
 
-// Capgo live updates: confirm the bundle boots before anything else can fail.
-notifyReady()
+loadVersion()
 
 // 380ms: page pushes stay under the 400ms a user should ever wait on motion.
 initTransitions({ platform: 'auto', duration: 380 })

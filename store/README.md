@@ -52,7 +52,6 @@ Repeat for `fr-FR` using its screenshot folder. Replacement affects only the sel
 
 ## App Review notes
 
-`store/app-review-notes.md` holds the live updates disclosure referencing section 3.3.1(B) of the Apple Developer Program License Agreement and App Review Guidelines 2.5.2 and 2.5.19. Paste it into App Store Connect > App Review Information > Notes on every submission; the release workflow does not set review notes.
 
 ## Other creative assets
 

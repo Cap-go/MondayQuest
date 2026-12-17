@@ -19,7 +19,7 @@ import { haptic } from '~/services/haptics'
 import { notificationsAllowed, notificationStatus, requestNotifications, rescheduleAll } from '~/services/notifications'
 import { locate, wakeHM } from '~/services/sun'
 import { pickTime as pickTimeNative } from '~/services/timePicker'
-import { bundleVersion, nativeVersion } from '~/services/updater'
+import { nativeVersion } from '~/services/version'
 import { useQuest } from '~/stores/quest'
 
 const quest = useQuest()
@@ -248,15 +248,6 @@ function custom() {
     </section>
 
     <section class="mt-8">
-      <h2 class="t-label">
-        {{ L('Live updates') }}
-      </h2>
-      <p class="t-body text-sm text-graphite mt-2">
-        {{ L('Monday Quest uses Capgo live updates to deliver bug fixes and small improvements between App Store and Google Play releases. Live updates only change the app\'s web content. Anything that needs new native code or new permissions always comes through a store update.') }}
-      </p>
-    </section>
-
-    <section class="mt-8">
       <p class="t-label">
         {{ L('About') }}
       </p>
@@ -265,7 +256,7 @@ function custom() {
         <span class="t-body text-sm text-pencil">{{ l.hint }}</span><span class="ml-2">↗</span>
       </button>
       <p class="version-line t-label" @click="versionTap">
-        {{ L('Version') }} {{ nativeVersion || 'web' }}{{ bundleVersion && bundleVersion !== 'builtin' ? ` · ${bundleVersion}` : '' }}
+        {{ L('Version') }} {{ nativeVersion || 'web' }}
       </p>
     </section>
 
